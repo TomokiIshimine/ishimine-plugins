@@ -18,6 +18,7 @@ Built for Cowork in the Claude app (desktop and phone). It also works in Claude 
 - **Checks printability with real measurements.** Watertightness, wall thickness, overhangs, bridges, bed contact and build volume are measured automatically after every build.
 - **Gets a second opinion.** Three read-only subagents review the model in parallel: one checks whether it will print, one whether it meets your requirements, and one whether the print settings (supports, brim, walls, infill, layer height) suit it. Claude fixes what they find, up to 3 rounds, before showing you anything.
 - **Lets you see it in 3D.** A single-file HTML viewer shows the model with part names and directions, so you can say "make the roof 5 mm higher" or "move the chimney to the left".
+- **Writes down why.** The `model.py` it saves explains in comments why each part, dimension and print setting was chosen and where each value came from, so you (or Claude) can reuse the reasoning when designing something similar later. Claude also looks at your earlier models for know-how that carries over.
 - **Exports print-ready files.** 3MF / STL in print orientation, plus print notes with the settings and whether supports are needed. With a Bambu Lab printer the settings are already in the 3MF. See [Print settings](#print-settings).
 - **Prints in several colors when you want it.** Say which parts get which color (for example "white body, black letters") and the 3MF opens with the colors already assigned. One-color models work exactly as before. See [Multi-color printing](#multi-color-printing).
 
@@ -154,7 +155,7 @@ print3d/
 └── small-house/
     ├── spec.md          requirements (R1, R2…) and your feedback
     ├── design.md        parts, dimensions, print orientation
-    ├── model.py         the model in Python (build123d)
+    ├── model.py         the model in Python (build123d), with comments on why it is designed that way
     ├── viewer.html      the 3D viewer
     ├── reviews/         results of each review round
     ├── history.md       progress log, used by resume

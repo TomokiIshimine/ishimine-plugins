@@ -21,6 +21,7 @@ Write everything the user reads in the user's language (see "Language" in SKILL.
 
 ## Step 2. Design → design.md
 
+0. Look for earlier models with a similar purpose (`print3d/*/model.py` next to this one; read their docstrings and parameter comments). Reuse the know-how and the values tagged `[rule]` or `[derived]` that carry over, and re-ask anything tagged `[measured]` or `[user]`, since those belonged to that object and that user's choice. Tell the user in one line which model you drew on.
 1. Split the model into parts the user can easily point at ("base", "backrest", "handle"); one part = one solid. Small holes and grooves are not parts; label them as locations with `add_feature`.
 2. For each part decide the id (lowercase slug), label (in the user's language), key dimensions and related requirement IDs.
 3. Think of 1–2 candidate print orientations (a large flat face on the bed / little support / layers not split by the load direction).
@@ -30,7 +31,8 @@ Write everything the user reads in the user's language (see "Language" in SKILL.
 ## Step 3. Implement → model.py
 
 - Copy `templates/model_template.py` and fill it in. See `examples/phone_stand_model.py` for a simple sample and `examples/small_house_model.py` for a detailed one (printable details without supports).
-- Put parameters (dimensions) as constants at the top of the file, with requirement IDs in comments.
+- Put parameters (dimensions) as constants at the top of the file. Comment each with the reason for its value, its requirement ID and a basis tag (`[measured]` `[user]` `[rule]` `[derived]` `[assumed]`).
+- Write the design notes in the docstring (purpose, key decisions, reusable know-how) and a short why-comment before each part, each non-obvious operation, the print orientation and the print settings. Follow "Design-intent comments in model.py" in `modeling-conventions`; comments are in the user's language.
 - Set `lang` in `LabeledModel(...)` to the conversation language (`"ja"` or `"en"`).
 - Overlap parts by 0.5–1 mm so they fuse reliably (the `EMBED` constant).
 - Multi-color: `add_filament` for each color (color and material; material may be None), then `filament=` on each part. Add colored details after the part they sit in: where parts of different filaments overlap, the later part's filament prints (see "Filaments" in `modeling-conventions`). An inlay sunk into the surface keeps the surface flat; letters standing 0.6–1 mm proud are easy to see.
@@ -60,7 +62,7 @@ cd DIR && PYTHONPATH=RT PY model.py
 - Save to `DIR/reviews/iter-N-printability.json`, `DIR/reviews/iter-N-requirements.json` and `DIR/reviews/iter-N-print-settings.json` (the returned JSON as is; if there is text around it, only the JSON part).
 - Verdict: passes when `verdict` is PASS for all three. Put warnings and `print_notes` in `print-notes.md`.
 - Print-settings findings are usually fixed with the `set_print_settings` call in their `suggestion` (or `bed_type` in printer.json); a shape change can also remove the need (a chamfer instead of supports, a wider base instead of a brim).
-- Fixing FAILs: use `part`, `direction` and `suggestion` in each finding to fix model.py → step 4 → review again (N+1). Record what you changed in `history.md`.
+- Fixing FAILs: use `part`, `direction` and `suggestion` in each finding to fix model.py → step 4 → review again (N+1). Record what you changed in `history.md`, and rewrite the comments of what you changed with the new reason (old value in brackets). When the fix teaches something a similar design would need (for example "a 2 mm wall flexed, 3 mm did not"), add it to "Reusable know-how" in the docstring.
 - For findings still open after 3 rounds, let the user choose with AskUserQuestion, for example "A: fix it like this (impact …) / B: print as is (risk …) / C: change the requirement".
 
 ## Step 6. User check
@@ -77,10 +79,11 @@ cd DIR && PYTHONPATH=RT PY model.py
 
 - Treat instructions in chat (for example "make the handle 5 mm longer upward") the same way. Map the part label and direction to parts.json and the direction convention, add the instruction to "User feedback history" in `spec.md`, and add or update a requirement (R number).
 - If the feedback needs the design rethought, go back to step 2; if it only changes dimensions, go back to step 3. Either way, pass the step 5 review before showing it again.
+- Update the model.py comments with the change and its reason (`[user]`, with the old value). Options the user turned down and why go into "Reusable know-how" too: they save the next design from asking again.
 
 ## Step 7. Export
 
-Follow the `export` skill.
+Follow the `export` skill. It starts by bringing the model.py design notes up to date with the final design.
 
 ---
 

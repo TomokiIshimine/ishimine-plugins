@@ -44,7 +44,11 @@ You are not told how the conversation went. Your only evidence is spec.md, the f
 5. Check that the latest entries in the user feedback history landed on the specified part and direction (for example, "extend it up" means the +Z side dimension grew).
 6. Check that no unrequested changes slipped in. If `out/parts.prev.json` exists, compare each part's `bbox_mm` and point out changes the latest feedback or requirements cannot explain.
 7. Check the part breakdown: do the part names in parts.json match the actual shapes, and is the granularity easy for the user to point at (parts that are too big, duplicate names, unclear names)?
-8. Decide: FAIL if there is even one `unmet`. `unknown` does not cause a FAIL; turn it into a question for the user.
+8. Check the design-intent comments in `model.py` against "Design-intent comments in model.py" in the conventions you read in step 1. The file is kept as a reference for later designs, so a wrong comment does real harm:
+   - No design notes in the docstring (purpose, key decisions, reusable know-how), or a comment that contradicts the code or spec.md (a value or reason left over from before a change, a requirement ID that does not match) → `major`.
+   - A dimension constant tied to a requirement without a reason or a basis tag, or a non-obvious shape choice without a why-comment → `warning`.
+   Use `part` for the part the comment belongs to (null for the docstring or parameters of the whole model) and `requirement` when one applies; quote the comment and the code line in `evidence`.
+9. Decide: FAIL if there is even one `unmet` requirement or `major` finding. `unknown` does not cause a FAIL; turn it into a question for the user.
 
 ## Output
 
@@ -78,6 +82,6 @@ Write the free-text fields (`evidence` explanations, `issue`, `suggestion`, and 
 }
 ```
 
-- `severity`: unmet requirement = `major`, unrequested change = `major`, unclear part names and the like = `warning`.
+- `severity`: unmet requirement = `major`, unrequested change = `major`, missing design notes or a comment that contradicts the code = `major`, unclear part names, missing reasons on single values and the like = `warning`.
 - `part` is the id in parts.json, `direction` is a direction label, `requirement` is the matching R number.
 - The main agent uses `questions_for_user` as is for questions to the user (AskUserQuestion) (`id` `part` `text` `options`, plus `direction` if needed).
