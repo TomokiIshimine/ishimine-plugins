@@ -30,7 +30,7 @@ These instructions are in English, but **talk to the user in the language they w
 
 - Your messages and AskUserQuestion questions and options.
 - What the viewer shows: the model `title`, part `label`, `description`, `key_dims` names, object labels (`set_object_label`), and feature labels.
-- Files the user may open: `spec.md`, `design.md`, `print-notes.md`. Translate the template headings, but keep their structure.
+- Files the user may open: `spec.md`, `design.md`, `print-notes.md`, and the comments in `model.py`. Translate the template headings, but keep their structure.
 - **Viewer language:** pass `lang` to `LabeledModel` to match: `"ja"` for Japanese, `"en"` for English and for any other language (the viewer UI has English and Japanese; part labels still show in the user's language). If you leave it out, the viewer picks Japanese when the labels contain Japanese and English otherwise. `p3d.viewer DIR --lang ja|en` overrides it when rebuilding only the viewer.
 
 Keep identifiers in English in every language: part ids, file and folder names, JSON keys, requirement IDs (R1, R2…), and the `## vN (date) step X → step Y` header lines in `history.md`. Measurement output (`p3d.analyze`, `p3d.measure`) is in English; translate it when you relay it.
@@ -53,7 +53,7 @@ Keep identifiers in English in every language: part ids, file and folder names, 
 |---|---|---|
 | 1. Hearing | Ask about purpose, size, shape, movement/assembly, and printing setup | `spec.md` (requirements R1, R2…) and `print3d/printer.json` exist |
 | 2. Design | Decide the parts, dimensions and candidate print orientations; confirm the key points | `design.md` and a confirmed part list |
-| 3. Implement | Write `model.py` (one `add_part` per part, and `set_print_settings` for the slicer settings it needs) | `model.py` exists |
+| 3. Implement | Write `model.py` (one `add_part` per part, `set_print_settings` for the slicer settings it needs, and design-intent comments) | `model.py` exists, with design notes and a reason for each dimension |
 | 4. Run and self-check | Run `PYTHONPATH=RT PY model.py` and fix obvious failures yourself | `parts.json` `analysis.json` `out/` `viewer.html` exist |
 | 5. Review | Launch the three reviewers in parallel → fix FAILs and review again (up to 3 rounds) | `reviews/iter-N-*.json` |
 | 6. User check | Have the user look at the viewer and give instructions in chat | Feedback added to `spec.md` (→ back to step 2 or 3) / the user says OK |
@@ -71,6 +71,7 @@ At the end of each step, record 1–3 lines in `history.md` (`resume` uses it to
 - Multi-color printing only when the user wants it: do not ask about colors otherwise, so one-color models go exactly as before. Name filaments by color and material (never AMS slots); the material may stay undecided until export. See "Filaments" in `modeling-conventions`.
 - Slicer settings: choose them yourself in model.py with `set_print_settings` (supports, brim, walls, infill, layer height; whole model or one piece) from the requirements and the measurements, following "Print settings" in `printability-rules`, and give the reason. Do not quiz the user on slicer settings; ask only when a choice changes what they get (for example support marks on a visible face, or a slower finer print). The bed type is in `printer.json` (`bed_type`; Bambu Lab printers default to the textured PEI plate).
 - Directions always refer to the model as used. The print orientation is kept separately as a rotation in `set_print_orientation`.
+- **model.py records why.** Write design-intent comments as you implement, following "Design-intent comments in model.py" in `modeling-conventions`: design notes in the docstring (purpose, key decisions, reusable know-how), and for each dimension, part and print choice the reason, its requirement ID and where the value came from. Rewrite them whenever a review fix or user feedback changes the design, so the file stays a reference for designing something similar later.
 - When showing the viewer, if a tool for creating artifacts is available, show the contents of `viewer.html` as an artifact as is (it is a single self-contained file that loads nothing external). Always also give a link to the file (in Cowork use the `computer://<absolute path>` form; it works offline when opened in a browser).
 
 ## Launching the reviews (step 5)

@@ -16,7 +16,8 @@ Target: $ARGUMENTS (defaults to the most recently updated model)
 2. Python environment: run `bash "${CLAUDE_PLUGIN_ROOT}/runtime/setup_env.sh"` and use `python` (PY) and `runtime` (RT) from the JSON on the last line (if the variable is not expanded, use `find / -name setup_env.sh -path "*print3d-modeler*" 2>/dev/null | head -1`).
 3. Check the preconditions: all three reviews of the latest version (the highest round in `reviews/`) PASS, and the user has said OK.
    If not, explain the state and let the user choose with AskUserQuestion between "review first, then export" and "export as is (with the risks stated)".
-4. Export:
+4. Bring the design notes in `<model_dir>/model.py` up to date ("Design-intent comments in model.py" in `modeling-conventions`): the docstring describes the final design, every dimension comment matches its current value, and "Reusable know-how" holds what the reviews and the user's feedback taught (see `history.md` and `reviews/`). Change only comments here, so the model does not need rebuilding.
+5. Export:
    ```bash
    cd RT && PY -m p3d.export <model_dir>
    ```
@@ -30,9 +31,9 @@ Target: $ARGUMENTS (defaults to the most recently updated model)
    - **Format check** (`format_check`): every 3MF written is checked by `p3d.check3mf` (package, meshes, Bambu Studio project files and settings). If `format_check.ok` is false, do not hand the files over or call them ready: report the errors and fix the cause (rerun model.py and export; if it persists it is a plugin bug, say so).
    - **Print settings** (`print_settings`): the settings from `set_print_settings` (`model`, `groups`, what each piece ends up with in `pieces`), the bed type, and with a Bambu Lab printer (`in_3mf` true) that they are in the 3MF: opening it selects the process preset as "modified" with these values, and pieces with their own settings show them on the object. Tell the user in one line what was set and why. With other printers, the settings are for the user to set by hand (from the print notes). Warnings about the settings are in `layout.warnings`.
    - Any piece with `fits_bed: false` does not fit the printer at all. Warn the user plainly (size vs. build volume) and do not call the files ready to print; offer to split or scale it (back to model.py).
-5. Write `<model_dir>/print-notes.md` in the shape of `${CLAUDE_PLUGIN_ROOT}/skills/model/templates/print-notes.md`, in the user's language.
+6. Write `<model_dir>/print-notes.md` in the shape of `${CLAUDE_PLUGIN_ROOT}/skills/model/templates/print-notes.md`, in the user's language.
    - Printer, print orientation (per piece, which face goes down), which plate each piece is on and whether it is turned on the bed (`bed_turn_deg`), the print settings from `print_settings` (supports and where, brim, walls, infill, layer height, bed type, the reason, and whether they are already in the 3MF) together with `print_notes` from `reviews/iter-<N>-print-settings.json`
    - Size, volume, weight upper bound, review warnings (`print_notes` and warnings), assembly steps (for multiple pieces)
    - Multi-color: the filament table (number, color, label, material or "not decided", weight upper bound per filament), that the AMS mapping happens when the job is sent, and the rough number of filament changes (`analysis.filaments.estimated_changes`)
-6. Record "step 7 export" in `history.md`.
-7. Give the user clickable links to the 3MF, STL and print notes (in Cowork `computer://<absolute path>`). Tell them the 3MF loads straight into a slicer (Bambu Studio / OrcaSlicer as a project with its plates; PrusaSlicer / Cura as a plain 3MF) with the orientation and the layout on the bed already set (bed coordinates, front-left corner at 0, 0; if the slicer re-arranges the parts on import, the orientation still holds).
+7. Record "step 7 export" in `history.md`.
+8. Give the user clickable links to the 3MF, STL and print notes (in Cowork `computer://<absolute path>`). Tell them the 3MF loads straight into a slicer (Bambu Studio / OrcaSlicer as a project with its plates; PrusaSlicer / Cura as a plain 3MF) with the orientation and the layout on the bed already set (bed coordinates, front-left corner at 0, 0; if the slicer re-arranges the parts on import, the orientation still holds).
