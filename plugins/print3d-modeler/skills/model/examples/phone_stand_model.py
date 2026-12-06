@@ -14,7 +14,7 @@ Key decisions:
 Reusable know-how:
   - Phone gap = phone thickness + 1 mm. The 20° backrest leans the phone back onto it, so no tighter fit is needed.
   - A backrest tilted 20° prints without supports (well under 45°). Over 45° would need supports or another orientation.
-  - The base reaches 25 mm in front of the lip so the stand does not tip forward when the screen is tapped.
+  - The base reaches 9 mm in front of the lip so the stand does not tip forward when the screen is tapped.
   - A triangular rib behind the backrest stops it flexing with a 6 mm plate; a thicker backrest alone uses more filament.
   - A slot cut through the front lip lets the cable pass without lifting the phone.
 
@@ -31,7 +31,7 @@ from p3d import LabeledModel  # run as PYTHONPATH=<runtime> <python> model.py
 BASE_W = 80.0      # wider than the backrest by 5 mm per side so it does not tip sideways      R1 [user]
 BASE_D = 72.0      # deep enough to reach in front of the lip and behind the rib, against tipping  R1 [derived]
 BASE_T = 6.0       # stiff enough not to flex under the phone; a thin wide plate is also more likely to warp  [rule]
-BASE_FRONT = -22.0                           # Y of the base's front edge: 25 mm in front of the lip  [derived]
+BASE_FRONT = -22.0                           # Y of the base's front edge: 9 mm in front of the lip's front face (-13)  [derived]
 BACK_W = 70.0      # a little narrower than a phone in landscape (~75 mm high) so the side buttons stay free  R2 [measured]
 BACK_H = 100.0     # supports the phone up to about two thirds of its height in portrait  R2 [user]
 BACK_T = 6.0       # 15 lines with a 0.4 mm nozzle; with the rib behind it, it does not flex  [rule]
