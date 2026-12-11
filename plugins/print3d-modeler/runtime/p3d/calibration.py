@@ -2,9 +2,10 @@
 
     python -m p3d.calibration --series
         the test piece's hole series and nominal sizes (JSON)
-    python -m p3d.calibration --pin TEST_DIR
+    python -m p3d.calibration --pin TEST_DIR [--profile ID] [--material M] [--nozzle N]
         fix the printer, nozzle and material the test is printed with: writes TEST_DIR/printer.json with the
-        settings that apply to TEST_DIR now (a {"profile": "<id>"} there picks a saved printer)
+        printer's latest saved settings (printers.json) plus the given changes. The printer is --profile, else the
+        one already pinned there, else the one that applies to TEST_DIR ({"profile": "<id>"} there picks one)
     python -m p3d.calibration --record TEST_DIR --round CLASSES --flat CLASSES
                               [--measured plate_x=118.1,plate_y=33.9,plate_z=6.02,peg_round=7.96,peg_flat=7.98]
                               [--date YYYY-MM-DD]
@@ -172,20 +173,44 @@ def make_test(results: dict, measured: dict, printer: dict, date: str) -> dict:
             "warnings": warnings}
 
 
-def pin(test_dir: Path) -> dict:
-    """Write TEST_DIR/printer.json with the full settings (profile, nozzle, material...) that apply to it now."""
+def pin(test_dir: Path, profile: str | None = None, material: str | None = None,
+        nozzle: float | None = None) -> dict:
+    """Write TEST_DIR/printer.json with the full settings (profile, nozzle, material...) the test is printed with.
+
+    Pinning again (after the user changed the printer's material or nozzle, or with --material / --nozzle) takes
+    the printer's latest saved settings, so an old pin never outlives an explicit change."""
     test_dir = Path(test_dir)
-    cfg, source = find_printer_cfg(test_dir)
-    if cfg is None:
-        raise ValueError("no printer is set for this folder: save the printer first (p3d.printer --save print3d ...)")
-    resolve(cfg)
-    pid = check_profile_id(profile_id(cfg) or "printer")
+    own_path = test_dir / PRINTER_JSON
+    own = read_json(own_path) if own_path.is_file() else None
+    lib = load_library(test_dir)
+    pid = profile or profile_id(own)
+    if pid is None:
+        shared, _ = find_printer_cfg(test_dir, lib)
+        if shared is None:
+            raise ValueError("no printer is set for this folder: save the printer first "
+                             "(p3d.printer --save print3d ...)")
+        pid = profile_id(shared)
+    pid = check_profile_id(pid)
+    saved = (lib.get(pid) or {}).get("settings")
+    if saved:
+        cfg = dict(saved)
+    elif own and (own.get("preset") or own.get("name")) and profile_id(own) == pid:
+        cfg = {k: v for k, v in own.items() if k != "profile"}
+    else:
+        shared, _ = find_printer_cfg(test_dir.parent / "_", lib)
+        if shared is None or profile_id(shared) != pid:
+            raise ValueError(f"printer profile {pid!r} is not saved (see p3d.printer --printers)")
+        cfg = {k: v for k, v in shared.items() if k != "profile"}
+    if material:
+        cfg["material"] = material
+    if nozzle:
+        cfg["nozzle_mm"] = nozzle
     pinned = {"profile": pid, **{k: v for k, v in cfg.items() if k != "profile"}}
+    resolve(pinned)
     test_dir.mkdir(parents=True, exist_ok=True)
-    write_json(test_dir / PRINTER_JSON, pinned)
+    write_json(own_path, pinned)
     p = load_printer(test_dir)
-    return {"pinned": str(test_dir / PRINTER_JSON), "from": str(source), "profile": pid,
-            **{k: p.get(k) for k in ("name", "nozzle_mm", "material")}}
+    return {"pinned": str(own_path), "profile": pid, **{k: p.get(k) for k in ("name", "nozzle_mm", "material")}}
 
 
 def record(test_dir: Path, results: dict, measured: dict, date: str | None = None) -> dict:
@@ -216,13 +241,17 @@ def main(argv) -> int:
     ap.add_argument("--flat", help="results for the square holes 1-8 (none/tight/snug/loose, comma separated)")
     ap.add_argument("--measured", help="caliper measurements in mm: plate_x,plate_y,plate_z,peg_round,peg_flat")
     ap.add_argument("--date", help="date the test was printed (YYYY-MM-DD, default today)")
+    ap.add_argument("--profile", help="with --pin: the saved printer the test is printed on")
+    ap.add_argument("--material", help="with --pin: the material the test is printed in")
+    ap.add_argument("--nozzle", type=float, help="with --pin: the nozzle size the test is printed with (mm)")
     a = ap.parse_args(argv)
     try:
         if a.series:
             print(json.dumps(series(), ensure_ascii=False, indent=2))
             return 0
         if a.pin:
-            print(json.dumps(pin(Path(a.pin)), ensure_ascii=False, indent=2))
+            out = pin(Path(a.pin), a.profile, a.material, a.nozzle)
+            print(json.dumps(out, ensure_ascii=False, indent=2))
             return 0
         if a.record:
             if not (a.round and a.flat):

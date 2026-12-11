@@ -657,6 +657,8 @@ echo '{"profile": "smoke-x1c"}' > "${T2}/printer.json"
 "$PY" -m p3d.printer --printers "$C" > "${WORK}/printers.json"
 "$PY" -m p3d.printer --save "$C" --profile bambu-a1-mini --material PETG --folder-only > /dev/null
 "$PY" -m p3d.printer "$C" > "${WORK}/printer-a1-petg.json"
+"$PY" -m p3d.calibration --pin "$T" > "${WORK}/repin-saved.json"    # pinning again follows the printer's saved change
+"$PY" -m p3d.calibration --pin "$T" --material PLA --nozzle 0.6 > "${WORK}/repin-flags.json"
 if "$PY" -m p3d.calibration --record "$T" --round none,tight --flat none,tight 2> /dev/null; then
   echo "::error::p3d.calibration accepted results for 2 of 8 holes"; exit 1
 fi
@@ -706,6 +708,10 @@ petg = load("printer-a1-petg.json")   # another material: the PLA test no longer
 assert petg["calibration"] is None and "fit_mm" not in petg and petg["clearance_mm"] == [0.2, 0.4], petg
 assert petg["calibration_other"][0]["material"] == "PLA", petg
 assert json.load(open(t / "calibration.json", encoding="utf-8"))["profile"] == "bambu-a1-mini"
+r = load("repin-saved.json")
+assert (r["profile"], r["material"], r["nozzle_mm"]) == ("bambu-a1-mini", "PETG", 0.4), r
+r = load("repin-flags.json")
+assert (r["profile"], r["material"], r["nozzle_mm"]) == ("bambu-a1-mini", "PLA", 0.6), r
 from p3d.calibration import fit_from_classes
 # no snug hole: the sliding fit is estimated, flagged, and never below the press fit (the analyze lower bound)
 fit, warn = fit_from_classes(["none", "none"] + ["loose"] * 6, "round")

@@ -74,7 +74,9 @@ between the rows, plus one round and one square peg 8 mm across standing on a fl
 The user may come back days later ("the fit test came out like this"). Find the test folder (`print3d/fit-test-*/`
 whose `model.py` exists; if there are several, ask which printer it was printed on). Its `printer.json` holds the
 printer, nozzle and material pinned when it was made; if the user says they printed it with another material or
-nozzle, set that in the printer first and run `--pin` again before recording. If the folder is gone (restoring from
+nozzle, pin again with it before recording: `cd RT && PY -m p3d.calibration --pin DIR --material PETG` (or
+`--nozzle 0.6`; `--profile <id>` if it was another saved printer). Pinning again takes the printer's latest saved
+settings plus these changes. If the folder is gone (restoring from
 your memory), create it, set the printer as it was, and run `--pin` before step 2.
 
 1. Turn the report into one word per hole, holes 1–8 in order, for each shape: `none` (does not go in), `tight` (only
