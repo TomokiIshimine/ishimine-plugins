@@ -34,10 +34,12 @@ These instructions are in English, but **answer in the user's language**: the la
 
 | Topic | Read |
 |---|---|
-| A command name (`model`, `resume`, `view`, `review`, `export`, `printer`) | `${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md` |
+| A command name (`model`, `resume`, `view`, `review`, `export`, `printer`, `calibrate`, `knowledge`) | `${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md` |
 | The viewer, how to point at parts and give changes | `${CLAUDE_PLUGIN_ROOT}/skills/view/SKILL.md` (step 5) |
 | The workflow, reviews, the 3-round fix limit | `${CLAUDE_PLUGIN_ROOT}/skills/model/SKILL.md` |
-| Printer, build volume, nozzle, material, presets | `${CLAUDE_PLUGIN_ROOT}/skills/printer/SKILL.md` |
+| Printer, build volume, nozzle, material, presets, several printers | `${CLAUDE_PLUGIN_ROOT}/skills/printer/SKILL.md` |
+| Fit test, clearances, parts too loose or too tight | `${CLAUDE_PLUGIN_ROOT}/skills/calibrate/SKILL.md` |
+| Saving or recalling printing tips and results | `${CLAUDE_PLUGIN_ROOT}/skills/knowledge/SKILL.md` |
 | Directions, coordinates, part names, the working folder and its files | `${CLAUDE_PLUGIN_ROOT}/skills/modeling-conventions/SKILL.md` |
 | What counts as printable, thresholds | `${CLAUDE_PLUGIN_ROOT}/skills/printability-rules/SKILL.md` |
 | Multi-color printing (AMS), filament colors and materials | "Filaments" in `${CLAUDE_PLUGIN_ROOT}/skills/modeling-conventions/SKILL.md`, and `${CLAUDE_PLUGIN_ROOT}/skills/export/SKILL.md` |
@@ -55,7 +57,9 @@ Explain it for the user, not for Claude: leave out PY/RT, environment variables,
 | `/print3d-modeler:view [model name]` | "Show it in 3D" | Rebuilds and opens the 3D viewer |
 | `/print3d-modeler:review [model name]` | "Check whether it can be printed" | Reruns only the three independent reviews |
 | `/print3d-modeler:export [model name]` | "Give me the files to print" | Writes 3MF / STL in print orientation, plus print notes |
-| `/print3d-modeler:printer [printer or X×Y×Z]` | "My printer is an A1 mini" | Sets and remembers your printer (build volume, nozzle size, material); presets for the main Bambu Lab models and others |
+| `/print3d-modeler:printer [printer or X×Y×Z]` | "My printer is an A1 mini" | Sets and remembers your printers (build volume, nozzle size, material; several printers are fine); presets for the main Bambu Lab models and others |
+| `/print3d-modeler:calibrate [printer or results]` | "Parts I print fit too loosely" | Makes a 30-minute fit test print, then turns your results into the clearances that printer really needs for parts that fit together |
+| `/print3d-modeler:knowledge [tip or question]` | "Remember that PETG needs a brim on my A1" | Saves what you learn about printing (to Claude's memory, or a local file when there is none) and uses it in later models |
 | `/print3d-modeler:help [topic]` | "How do I use this?" | This help |
 
 Commands are optional: asking in plain words works the same. Without a model name, `view`, `review` and `export` use the most recently updated model.
@@ -73,7 +77,8 @@ Good to know (mention when relevant, not all at once):
 
 - Directions always mean the model **as used**: up = away from the bed, front = the side you look at, left/right as seen from the front. The print orientation is handled separately.
 - Everything is saved in `print3d/<model name>/` in the folder you work in, so you can stop at any time and continue later.
-- FDM printers only. Defaults: 220×220×250 mm build volume, 0.4 mm nozzle, PLA. Set your own with `printer`; it is remembered, and pieces are laid out to fit your printer's bed (with a warning when they need more than one plate or do not fit at all).
+- FDM printers only. Defaults: 220×220×250 mm build volume, 0.4 mm nozzle, PLA. Set your own with `printer`; it is remembered (several printers too), and pieces are laid out to fit your printer's bed (with a warning when they need more than one plate or do not fit at all).
+- Parts that fit together use a generic 0.2–0.4 mm clearance until you print the fit test (`calibrate`); after that they use what your printer really needs, per printer, nozzle and material.
 
 ## Your models (light check)
 

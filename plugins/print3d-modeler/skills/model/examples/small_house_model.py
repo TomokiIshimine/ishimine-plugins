@@ -18,7 +18,7 @@ Reusable know-how (keeping decorative details printable without supports):
   - End the roof 0.2 mm inside the gable walls: flush faces give coincident faces that can break the boolean union.
 
 Labels and comments here are in English (lang="en"). For a Japanese-speaking user, write them in Japanese and set lang="ja".
-Basis tags: [measured] [user] [rule] [derived] [assumed] (see "Design-intent comments in model.py" in modeling-conventions).
+Basis tags: [measured] [user] [rule] [calibrated] [derived] [assumed] (see "Design-intent comments in model.py" in modeling-conventions).
 """
 from build123d import Align, Box, Plane, Polygon, Pos, extrude
 from p3d import LabeledModel  # run as PYTHONPATH=<runtime> <python> model.py

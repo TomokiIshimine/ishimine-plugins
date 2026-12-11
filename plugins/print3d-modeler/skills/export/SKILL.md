@@ -37,3 +37,4 @@ Target: $ARGUMENTS (defaults to the most recently updated model)
    - Multi-color: the filament table (number, color, label, material or "not decided", weight upper bound per filament), that the AMS mapping happens when the job is sent, and the rough number of filament changes (`analysis.filaments.estimated_changes`)
 7. Record "step 7 export" in `history.md`.
 8. Give the user clickable links to the 3MF, STL and print notes (in Cowork `computer://<absolute path>`). Tell them the 3MF loads straight into a slicer (Bambu Studio / OrcaSlicer as a project with its plates; PrusaSlicer / Cura as a plain 3MF) with the orientation and the layout on the bed already set (bed coordinates, front-left corner at 0, 0; if the slicer re-arranges the parts on import, the orientation still holds).
+9. Close with one line inviting the user to tell you how it printed (fit, warping, surfaces): what they report is saved as print knowledge for the next models (the `knowledge` skill).

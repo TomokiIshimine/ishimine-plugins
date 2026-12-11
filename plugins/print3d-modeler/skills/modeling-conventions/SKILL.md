@@ -73,11 +73,14 @@ so notes can be searched across models.
    - `[measured]` measured by the user or taken from a datasheet
    - `[user]` the user's preference or decision
    - `[rule]` a printability rule or a printer setting (`printability-rules`, printer.json)
+   - `[calibrated]` measured on the user's printer by its fit test (`fit_mm` in `p3d.printer` output, `calibrate`
+     skill); say which fit (for example "round slide 0.10")
    - `[derived]` computed from other values
    - `[assumed]` a guess not yet confirmed (say what would confirm it)
 
    The tag tells a later reader whether the value carries over to a new design: a phone's thickness does not, a 0.3 mm
-   fit clearance does.
+   fit clearance does, and a `[calibrated]` clearance does while the printer, nozzle and material stay the same (on
+   another printer, take that printer's `fit_mm` instead).
 3. **Shape choices.** Before each part and each operation whose reason is not obvious (chamfer, rib, teardrop hole,
    cut, overlap), one or two lines on why it is shaped that way, and the alternative that was dropped if one was weighed.
 4. **Print orientation and print settings.** Why this face goes down and why each `set_print_settings` value (the
@@ -97,6 +100,10 @@ See `skills/model/examples/phone_stand_model.py` for the style.
 print3d/
 ├── printer.json             printer settings (shared by all models; one in a model folder takes priority;
 │                            without either, the remembered printer saved by `p3d.printer --save` applies)
+├── printers.json            the user's saved printers by profile id, with their fit tests (also kept in the plugin
+│                            data folder; written by `p3d.printer --save` and `p3d.calibration --record`)
+├── print-knowledge.md       print knowledge, only when Claude has no persistent memory (`knowledge` skill)
+├── fit-test-<profile>/      the printer's fit test piece (`calibrate` skill; calibration.json holds the result)
 └── <model-slug>/
     ├── spec.md              requirements (R1…), print environment, user feedback history  … written by the main agent
     ├── design.md            part breakdown, dimensions, reasons for the print orientation … written by the main agent
@@ -131,7 +138,9 @@ print3d/
 | `p3d.print_settings DIR` | Show the slicer settings from `set_print_settings`, what each piece ends up with, the analysis facts behind them, the bed type, and warnings |
 | `p3d.check3mf FILE…` | Check a 3MF's package, meshes and Bambu Studio project files (exit 1 on errors) |
 | `p3d.printer DIR` / `p3d.printer --presets` / `p3d.printer --find NAME` | Show the printer settings in use (and their `source`) / list presets / match a printer name to presets |
-| `p3d.printer --save DIR --preset KEY` (or `--name N --volume XxYxZ`) `[--nozzle --material --nozzle-mode --bed-type --folder-only]` | Write DIR/printer.json and remember the user's printer (see the `printer` skill) |
+| `p3d.printer --save DIR --preset KEY` (or `--name N --volume XxYxZ`) `[--profile ID --nozzle --material --nozzle-mode --bed-type --folder-only]` | Write DIR/printer.json, remember the user's printer and keep it in printers.json under its profile id (see the `printer` skill) |
+| `p3d.printer --printers [DIR]` / `p3d.printer --save DIR --profile ID` | List the user's saved printers and their fit tests / switch DIR to a saved printer |
+| `p3d.calibration --series` / `--pin TEST_DIR [--material --nozzle --profile]` / `--record TEST_DIR --round … --flat … [--measured …]` | The fit test's holes and sizes / fix the printer, nozzle and material the test is printed with / record the user's results with that printer (see the `calibrate` skill) |
 
 model.py imports `p3d` from `PYTHONPATH`. A model.py made before version 0.5.3 has an extra `sys.path.insert(…)` line just above its imports: delete that line, then run it as above.
 

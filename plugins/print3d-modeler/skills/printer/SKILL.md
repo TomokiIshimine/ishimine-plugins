@@ -1,12 +1,13 @@
 ---
 name: printer
 description: >
-  Use when setting, remembering or checking the user's 3D printer model, build volume, nozzle size or material.
-  Triggered by requests like "my printer is an A1 mini", "I use a Bambu Lab P1S", "set the build volume to 180 mm",
-  "switch to a 0.6 nozzle", "which printer is set?", or "/print3d-modeler:printer".
+  Use when setting, remembering, switching or checking the user's 3D printers (one or several): model, build volume,
+  nozzle size, material. Triggered by requests like "my printer is an A1 mini", "I use a Bambu Lab P1S", "I also have
+  an X1C", "print this one on the P1S", "set the build volume to 180 mm", "switch to a 0.6 nozzle", "which printer is
+  set?", or "/print3d-modeler:printer".
 argument-hint: "[printer model or build volume X×Y×Z]"
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # Printer settings (build volume and more)
@@ -28,6 +29,20 @@ and spread over more plates with a warning if they cannot).
 Some hosts (for example a fresh cloud or Cowork session) may not keep the plugin data folder between sessions,
 so also keep the printer in your own memory if you have one (see step 5).
 
+## Several printers
+
+Every printer saved with `--save` is also kept in `printers.json` (in `print3d/` and in the plugin data folder) under
+a **profile id**: `--profile <id>` if given (lowercase letters, digits, hyphens, such as `a1-mini` or `x1c-petg`),
+otherwise the preset key (`bambu-a1-mini`) or a slug of the name. The same file keeps each printer's fit tests
+(`calibrate` skill), so they stay with the right printer.
+
+- List them: `cd RT && PY -m p3d.printer --printers print3d` (which one is active, each one's fit tests).
+- Switch the folder to a saved printer: `cd RT && PY -m p3d.printer --save print3d --profile <id>`.
+- One model on another printer: write `print3d/<model>/printer.json` with the Write tool as `{"profile": "<id>"}`.
+- Two setups of one printer that print differently (for example a 0.4 and a 0.6 nozzle used often): give them their
+  own profile ids, so each keeps its own fit test. A material change on the same printer does not need a new id:
+  fit tests are kept per nozzle and base material.
+
 ## Steps
 
 1. Python environment: run `bash "${CLAUDE_PLUGIN_ROOT}/runtime/setup_env.sh"` and use `python` (PY) and `runtime` (RT) from the JSON on the last line (if the variable is not expanded, use `find / -name setup_env.sh -path "*print3d-modeler*" 2>/dev/null | head -1`).
@@ -42,10 +57,11 @@ so also keep the printer in your own memory if you have one (see step 5).
    nozzles reach. Ask only when the model needs two materials; otherwise keep single.
 4. Save. DIR is the `print3d/` folder under the user's working folder (create it if needed):
    ```bash
-   cd RT && PY -m p3d.printer --save DIR --preset <key> [--nozzle 0.6] [--material PETG] [--nozzle-mode dual] [--bed-type cool]
-   cd RT && PY -m p3d.printer --save DIR --name "<model name>" --volume 200x200x180 [--nozzle 0.4] [--material PLA]
+   cd RT && PY -m p3d.printer --save DIR --preset <key> [--profile <id>] [--nozzle 0.6] [--material PETG] [--nozzle-mode dual] [--bed-type cool]
+   cd RT && PY -m p3d.printer --save DIR --name "<model name>" --volume 200x200x180 [--profile <id>] [--nozzle 0.4] [--material PLA]
    ```
-   This writes `DIR/printer.json` and the remembered printer. Add `--folder-only` when the user wants these settings
+   This writes `DIR/printer.json` and the remembered printer, and adds the printer to `printers.json`. When the user
+   already has another printer saved (`--printers`), keep both: the new one just becomes the active one. Add `--folder-only` when the user wants these settings
    only for this folder (for example a second printer used for one project). For one model only, write
    `print3d/<model>/printer.json` with the Write tool in the same JSON shape (`{"preset": "<key>", ...}`).
    Other keys that can be set in printer.json: `layer_height_mm` `overhang_limit_deg` `max_bridge_mm` `clearance_mm`
@@ -56,9 +72,13 @@ so also keep the printer in your own memory if you have one (see step 5).
    only when the user says they use another plate; it goes into the Bambu Studio project and decides the bed temperature.
 5. If you have a persistent memory (a memory tool, memory files, or project memory), save one line there too, in the
    user's language, such as: "3D printer: Bambu Lab A1 mini (print3d-modeler preset bambu-a1-mini), 0.4 mm nozzle, PLA".
-   Next time, when `p3d.printer` reports `"source": "default"`, use that line to run step 4 without asking again.
+   One line per printer when there are several, with its profile id. Next time, when `p3d.printer` reports
+   `"source": "default"` or `--printers` lacks a printer you remember, use those lines to run step 4 without asking
+   again (and restore fit tests from your memory with `p3d.calibration --record`, as the `calibrate` skill describes).
 6. Check: `cd RT && PY -m p3d.printer DIR` shows the settings in use and `source` (which file they came from).
    Tell the user the printer and build volume in one line. For presets other than Bambu Lab, add that the figures are
-   approximate and to tell you if their printer differs.
+   approximate and to tell you if their printer differs. `calibration` shows whether this printer, nozzle and material
+   have a fit test; if not, mention once that a short test print (`calibrate`) makes parts that fit together fit as
+   tightly as this printer allows.
 7. If a model is in progress, update "Print environment" in its spec.md and rerun model.py: the build volume check
    and the layout on the bed are redone for the new printer (analyze reports a `layout` finding until then).

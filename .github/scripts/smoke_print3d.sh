@@ -623,5 +623,104 @@ if "$PY" -m p3d.check3mf "${WORK}/broken/bad-value.3mf" > /dev/null; then
 fi
 end
 
+step "several printers and the fit test (p3d.printer profiles, p3d.calibration)"
+C="${WORK}/calib/print3d"
+rm -rf "${WORK}/calib"
+"$PY" -m p3d.printer --save "$C" --preset bambu-a1-mini --folder-only > /dev/null
+"$PY" -m p3d.printer --save "$C" --preset bambu-x1c --profile smoke-x1c --material PETG --folder-only > /dev/null
+"$PY" -m p3d.printer --save "$C" --profile bambu-a1-mini --folder-only > /dev/null    # switch back to a saved printer
+T="${C}/fit-test-bambu-a1-mini"
+mkdir -p "$T"
+cp "${PLUGIN}/skills/calibrate/templates/fit_test_model.py" "${T}/model.py"
+if "$PY" -m p3d.calibration --record "$T" --round none,tight,snug,snug,loose,loose,loose,loose \
+    --flat none,none,tight,snug,snug,loose,loose,loose > /dev/null 2>&1; then
+  echo "::error::p3d.calibration recorded results for a test folder whose printer was never pinned"; exit 1
+fi
+"$PY" -m p3d.calibration --pin "$T" > /dev/null
+# switching the shared printer after the test was made must not change where its results go
+"$PY" -m p3d.printer --save "$C" --profile smoke-x1c --folder-only > /dev/null
+(cd "$T" && PYTHONPATH="$RT" "$PY" model.py) > "${WORK}/fit-build.json"
+"$PY" -m p3d.export "$T" > "${WORK}/fit-export.json"
+"$PY" -m p3d.calibration --series > /dev/null
+"$PY" -m p3d.calibration --record "$T" --round none,tight,snug,snug,loose,loose,loose,loose \
+    --flat none,none,tight,snug,snug,loose,loose,loose --measured plate_x=117.8,peg_round=7.94 --date 2026-12-01 > /dev/null
+"$PY" -m p3d.analyze "$T" > /dev/null
+"$PY" -m p3d.printer --save "$C" --profile bambu-a1-mini --folder-only > /dev/null
+"$PY" -m p3d.printer "$C" > "${WORK}/printer-a1.json"
+T2="${C}/fit-test-smoke-x1c"
+mkdir -p "$T2"
+echo '{"profile": "smoke-x1c"}' > "${T2}/printer.json"
+"$PY" -m p3d.calibration --pin "$T2" > /dev/null
+"$PY" -m p3d.calibration --record "$T2" --round tight,snug,snug,loose,loose,loose,loose,loose \
+    --flat tight,tight,snug,loose,loose,loose,loose,loose > /dev/null
+"$PY" -m p3d.printer "$T2" > "${WORK}/printer-x1c.json"
+"$PY" -m p3d.printer --printers "$C" > "${WORK}/printers.json"
+"$PY" -m p3d.printer --save "$C" --profile bambu-a1-mini --material PETG --folder-only > /dev/null
+"$PY" -m p3d.printer "$C" > "${WORK}/printer-a1-petg.json"
+"$PY" -m p3d.calibration --pin "$T" > "${WORK}/repin-saved.json"    # pinning again follows the printer's saved change
+"$PY" -m p3d.calibration --pin "$T" --material PLA --nozzle 0.6 > "${WORK}/repin-flags.json"
+if "$PY" -m p3d.calibration --record "$T" --round none,tight --flat none,tight 2> /dev/null; then
+  echo "::error::p3d.calibration accepted results for 2 of 8 holes"; exit 1
+fi
+mkdir -p "${C}/missing-profile" && echo '{"profile": "nope"}' > "${C}/missing-profile/printer.json"
+if "$PY" -m p3d.printer "${C}/missing-profile" > /dev/null 2>&1; then
+  echo "::error::p3d.printer accepted a printer.json naming an unknown profile"; exit 1
+fi
+"$PY" - "$WORK" "$T" <<'PY'
+import json, sys
+from pathlib import Path
+import trimesh
+from p3d.calibration import PEG_MM, PLATE_MM, SERIES_MM
+w, t = Path(sys.argv[1]), Path(sys.argv[2])
+load = lambda n: json.load(open(w / n, encoding="utf-8"))
+b = load("fit-build.json")
+assert b["auto_check"] == "PASS" and not b["critical_or_major"] and not b["warnings"], b
+pj = json.load(open(t / "parts.json", encoding="utf-8"))
+assert sorted(pj["print_orientation"]["groups"]) == ["peg_flat", "peg_round", "plate"], pj["print_orientation"]
+assert pj["print_layout"]["plates"] == 1, pj["print_layout"]
+# the holes printed are the series p3d.calibration reads: at mid-height, peg + 2 × clearance, round and square
+plate = trimesh.load(t / "out" / "parts" / "plate.stl")
+poly = max(plate.section(plane_origin=[0, 0, PLATE_MM[2] / 2], plane_normal=[0, 0, 1]).to_2D()[0].polygons_full,
+           key=lambda q: q.area)
+widths = sorted(round(h.bounds[2] - h.bounds[0], 2) for h in poly.interiors)
+want = sorted([round(PEG_MM + 2 * c, 2) for c in SERIES_MM] * 2)
+assert widths == want, (widths, want)
+for ext in ("plate", "peg_round", "peg_flat"):
+    peg = trimesh.load(t / "out" / "parts" / f"{ext}.stl")
+    assert peg.is_watertight, ext
+e = load("fit-export.json")
+assert e["format_check"]["ok"], e["format_check"]
+a1 = load("printer-a1.json")
+assert a1["profile"] == "bambu-a1-mini" and a1["calibration"]["date"] == "2026-12-01", a1
+assert a1["fit_mm"] == {"round": {"press": 0.05, "slide": 0.1, "free": 0.2},
+                        "flat": {"press": 0.1, "slide": 0.15, "free": 0.25}}, a1["fit_mm"]
+assert a1["clearance_mm"] == [0.05, 0.25] and a1["clearance_source"] == "calibration", a1
+an = json.load(open(t / "analysis.json", encoding="utf-8"))
+assert an["thresholds"]["clearance_mm"] == [0.05, 0.25], an["thresholds"]
+x1 = load("printer-x1c.json")
+assert x1["profile"] == "smoke-x1c" and x1["material"] == "PETG" and x1["name"] == "Bambu Lab X1 Carbon", x1
+assert x1["fit_mm"]["round"] == {"press": 0.0, "slide": 0.05, "free": 0.15}, x1["fit_mm"]
+lib = load("printers.json")
+mine = {p["profile"]: p for p in lib["printers"] if p["profile"] in ("bambu-a1-mini", "smoke-x1c")}
+assert lib["active"] == "bambu-a1-mini" and sorted(mine) == ["bambu-a1-mini", "smoke-x1c"], lib
+assert all(p["fit_tests"] for p in mine.values()), lib
+petg = load("printer-a1-petg.json")   # another material: the PLA test no longer applies
+assert petg["calibration"] is None and "fit_mm" not in petg and petg["clearance_mm"] == [0.2, 0.4], petg
+assert petg["calibration_other"][0]["material"] == "PLA", petg
+assert json.load(open(t / "calibration.json", encoding="utf-8"))["profile"] == "bambu-a1-mini"
+r = load("repin-saved.json")
+assert (r["profile"], r["material"], r["nozzle_mm"]) == ("bambu-a1-mini", "PETG", 0.4), r
+r = load("repin-flags.json")
+assert (r["profile"], r["material"], r["nozzle_mm"]) == ("bambu-a1-mini", "PLA", 0.6), r
+from p3d.calibration import fit_from_classes
+# no snug hole: the sliding fit is estimated, flagged, and never below the press fit (the analyze lower bound)
+fit, warn = fit_from_classes(["none", "none"] + ["loose"] * 6, "round")
+assert fit == {"press": 0.1, "slide": 0.1, "free": 0.1} and any("estimated" in x for x in warn), (fit, warn)
+fit, warn = fit_from_classes(["none", "tight"] + ["loose"] * 6, "round")
+assert fit == {"press": 0.05, "slide": 0.075, "free": 0.1} and any("estimated" in x for x in warn), (fit, warn)
+print("printer profiles and fit test ok")
+PY
+end
+
 echo
 echo "print3d-modeler smoke test passed"

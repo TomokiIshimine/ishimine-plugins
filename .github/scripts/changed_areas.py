@@ -31,14 +31,14 @@ AREAS: dict[str, tuple[list[str], list[str]]] = {
     "shell_lint": (["*.sh"], []),
     # Build the sample model and run every p3d CLI (Python 3.13).
     "print3d_smoke": (
-        [f"{P3D}/runtime/*", f"{P3D}/skills/model/examples/*",
+        [f"{P3D}/runtime/*", f"{P3D}/skills/model/examples/*", f"{P3D}/skills/calibrate/templates/*",
          ".github/scripts/smoke_print3d.sh", ".github/scripts/check_viewer.py"],
         [f"{P3D}/runtime/viewer/vendor/THREE_LICENSE.txt"],
     ),
     # Also run on the oldest supported Python: only when Python code or dependencies change.
     "print3d_py310": (
         [f"{P3D}/runtime/p3d/*", f"{P3D}/runtime/requirements.txt", f"{P3D}/runtime/setup_env.sh",
-         f"{P3D}/skills/model/examples/*", ".github/scripts/smoke_print3d.sh"],
+         f"{P3D}/skills/model/examples/*", f"{P3D}/skills/calibrate/templates/*", ".github/scripts/smoke_print3d.sh"],
         [],
     ),
     # Open the generated viewers in headless Chromium.

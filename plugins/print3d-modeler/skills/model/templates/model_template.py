@@ -16,7 +16,7 @@ Run: PYTHONPATH=<runtime> <python> model.py
 Coordinates: up = +Z (Z=0 is the bed), front = -Y, right = +X, millimeters. Build the model as it is used.
 Write the title, labels, descriptions, key_dims names and the comments in the user's language, and set lang to match.
 Comments say WHY, not what (see "Design-intent comments in model.py" in modeling-conventions).
-Basis tags: [measured] [user] [rule] [derived] [assumed]
+Basis tags: [measured] [user] [rule] [calibrated] [derived] [assumed]
 """
 import json
 

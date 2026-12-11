@@ -19,8 +19,8 @@ Reusable know-how:
   - A slot cut through the front lip lets the cable pass without lifting the phone.
 
 Labels and comments here are in English (lang="en"). For a Japanese-speaking user, write them in Japanese and set lang="ja".
-Basis tags: [measured] measured by the user, [user] the user's choice, [rule] printability rule, [derived] computed,
-[assumed] not yet confirmed.
+Basis tags: [measured] measured by the user, [user] the user's choice, [rule] printability rule, [calibrated] from the
+printer's fit test, [derived] computed, [assumed] not yet confirmed.
 """
 import math
 

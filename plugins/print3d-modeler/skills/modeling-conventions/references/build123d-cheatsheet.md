@@ -66,7 +66,7 @@ label = extrude(Text("ABC", font_size=8), amount=0.8)            # font_size is 
 | Horizontal hole | Point the top at 45° (teardrop) so it needs no support |
 | Overhang | Make the underside a slope within 45° (chamfer). A right-angle overhang needs support |
 | Screw hole (M3, untapped) | Pilot hole Ø2.5–2.8, clearance hole Ø3.4, countersink/counterbore as steps |
-| Fit | 0.2–0.4 mm gap per side. Tight 0.15, loose 0.5 |
+| Fit | The printer's `fit_mm` (press / slide / free, round or flat) when it has a fit test; otherwise 0.2–0.4 mm gap per side. Chamfer bed-side edges 0.4 mm |
 | Thin wall | 0.8 mm (two 0.4 mm nozzle lines) or more. 1.6–2.4 mm if it needs strength |
 | Thin pin | Ø3 mm or more, with about R1 at the root |
 | Joining parts | Overlap 0.5–1 mm (faces that only touch may be treated as separate bodies) |

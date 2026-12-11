@@ -47,6 +47,7 @@ You are not told how the conversation went. Your only evidence is spec.md, the f
 8. Check the design-intent comments in `model.py` against "Design-intent comments in model.py" in the conventions you read in step 1. The file is kept as a reference for later designs, so a wrong comment does real harm:
    - No design notes in the docstring (purpose, key decisions, reusable know-how), or a comment that contradicts the code or spec.md (a value or reason left over from before a change, a requirement ID that does not match) → `major`.
    - A dimension constant tied to a requirement without a reason or a basis tag, or a non-obvious shape choice without a why-comment → `warning`.
+   - A constant tagged `[calibrated]` whose value is not in `fit_mm` of `cd <runtime> && <python> -m p3d.printer <model_dir>` (or that printer has no `fit_mm`) → `major`: the comment claims a fit test value the printer does not have.
    Use `part` for the part the comment belongs to (null for the docstring or parameters of the whole model) and `requirement` when one applies; quote the comment and the code line in `evidence`.
 9. Decide: FAIL if there is even one `unmet` requirement or `major` finding. `unknown` does not cause a FAIL; turn it into a question for the user.
 
