@@ -10,6 +10,8 @@
 - Nozzle: 0.4 mm / Material: PLA
 - Colors: one color / multi-color (<filaments: color and material, "not decided" allowed>)
 - Process: FDM
+- Fit clearance per side: <fit test of YYYY-MM-DD: round slide 0.10 / flat slide 0.15 mm, or "generic 0.2–0.4 mm (no fit test)"; only if pieces fit together>
+- Print knowledge applied: <lines from print knowledge for this printer and material that shape this design, or none>
 
 ## Requirements
 <!-- One per line. Never renumber IDs. Strike cancelled requirements through with ~~strikethrough~~ and give the reason. -->

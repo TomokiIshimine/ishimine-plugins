@@ -26,7 +26,7 @@ Every number appears in `thresholds` in the `p3d.analyze` output; treat that as 
 | Stable on the bed | Contact area ≥ 50 mm² and center of mass inside the contact area | major | `bed_contact` |
 | Minimum wall thickness | Nozzle × 2 (0.8 mm) or more | major | `wall_thickness` |
 | Smallest detail (pins, text strokes) | Nozzle size (0.4 mm) or more | major (reported with wall thickness) | `wall_thickness` |
-| Fit clearance | 0.2–0.4 mm per side, no overlap (interference) | major | `clearance` |
+| Fit clearance | 0.2–0.4 mm per side, or the printer's fit test range (press to free, `clearance_mm`), no overlap (interference) | major | `clearance` |
 | Overhang | Within 45° of vertical. Steeper faces need support | warning | `overhang` |
 | Bridge | Downward horizontal faces with a short side of 10 mm or less print without support | warning (when exceeded) | `bridge` |
 | Print orientation | Suggest another orientation if it clearly needs less support | warning | `orientation` |
