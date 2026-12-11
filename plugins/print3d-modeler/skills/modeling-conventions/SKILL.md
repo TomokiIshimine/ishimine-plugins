@@ -140,7 +140,7 @@ print3d/
 | `p3d.printer DIR` / `p3d.printer --presets` / `p3d.printer --find NAME` | Show the printer settings in use (and their `source`) / list presets / match a printer name to presets |
 | `p3d.printer --save DIR --preset KEY` (or `--name N --volume XxYxZ`) `[--profile ID --nozzle --material --nozzle-mode --bed-type --folder-only]` | Write DIR/printer.json, remember the user's printer and keep it in printers.json under its profile id (see the `printer` skill) |
 | `p3d.printer --printers [DIR]` / `p3d.printer --save DIR --profile ID` | List the user's saved printers and their fit tests / switch DIR to a saved printer |
-| `p3d.calibration --series` / `p3d.calibration --record TEST_DIR --round … --flat … [--measured …]` | The fit test's holes and sizes / record the user's fit test results with the printer (see the `calibrate` skill) |
+| `p3d.calibration --series` / `--pin TEST_DIR` / `--record TEST_DIR --round … --flat … [--measured …]` | The fit test's holes and sizes / fix the printer, nozzle and material the test is printed with / record the user's results with that printer (see the `calibrate` skill) |
 
 model.py imports `p3d` from `PYTHONPATH`. A model.py made before version 0.5.3 has an extra `sys.path.insert(…)` line just above its imports: delete that line, then run it as above.
 

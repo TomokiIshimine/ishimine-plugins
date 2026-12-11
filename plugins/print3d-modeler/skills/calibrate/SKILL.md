@@ -41,8 +41,12 @@ between the rows, plus one round and one square peg 8 mm across standing on a fl
    `${CLAUDE_PLUGIN_ROOT}/skills/calibrate/templates/fit_test_model.py` there as `model.py` and set `LANG` to `"ja"`
    for Japanese, `"en"` otherwise (for another language, also translate the `LABELS` entries). Change nothing else: the
    sizes come from `p3d.calibration` so the recorded results match the piece.
-   If the printer to test is not the one `print3d/printer.json` uses, write `print3d/fit-test-<profile>/printer.json`
-   with the Write tool: `{"profile": "<profile>"}`.
+   If the printer to test is not the one `print3d/printer.json` uses, first write `print3d/fit-test-<profile>/printer.json`
+   with the Write tool: `{"profile": "<profile>"}`. Then pin the printer, nozzle and material the test is printed with,
+   so the results are filed under them even if the user switches printers or materials before reporting back:
+   ```bash
+   cd RT && PY -m p3d.calibration --pin DIR      # writes DIR/printer.json with the full settings; check name/material
+   ```
 4. Build and export (no review round is needed: this piece is fixed and checked by the plugin's tests):
    ```bash
    cd DIR && PYTHONPATH=RT PY model.py           # auto_check must be PASS
@@ -68,7 +72,10 @@ between the rows, plus one round and one square peg 8 mm across standing on a fl
 ## B. Record the results
 
 The user may come back days later ("the fit test came out like this"). Find the test folder (`print3d/fit-test-*/`
-whose `model.py` exists; if there are several, ask which printer it was printed on).
+whose `model.py` exists; if there are several, ask which printer it was printed on). Its `printer.json` holds the
+printer, nozzle and material pinned when it was made; if the user says they printed it with another material or
+nozzle, set that in the printer first and run `--pin` again before recording. If the folder is gone (restoring from
+your memory), create it, set the printer as it was, and run `--pin` before step 2.
 
 1. Turn the report into one word per hole, holes 1–8 in order, for each shape: `none` (does not go in), `tight` (only
    with force), `snug` (by hand, no play), `loose` (wobbles). If the report leaves holes out, fill them from the

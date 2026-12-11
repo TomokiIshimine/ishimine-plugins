@@ -632,16 +632,25 @@ rm -rf "${WORK}/calib"
 T="${C}/fit-test-bambu-a1-mini"
 mkdir -p "$T"
 cp "${PLUGIN}/skills/calibrate/templates/fit_test_model.py" "${T}/model.py"
+if "$PY" -m p3d.calibration --record "$T" --round none,tight,snug,snug,loose,loose,loose,loose \
+    --flat none,none,tight,snug,snug,loose,loose,loose > /dev/null 2>&1; then
+  echo "::error::p3d.calibration recorded results for a test folder whose printer was never pinned"; exit 1
+fi
+"$PY" -m p3d.calibration --pin "$T" > /dev/null
+# switching the shared printer after the test was made must not change where its results go
+"$PY" -m p3d.printer --save "$C" --profile smoke-x1c --folder-only > /dev/null
 (cd "$T" && PYTHONPATH="$RT" "$PY" model.py) > "${WORK}/fit-build.json"
 "$PY" -m p3d.export "$T" > "${WORK}/fit-export.json"
 "$PY" -m p3d.calibration --series > /dev/null
 "$PY" -m p3d.calibration --record "$T" --round none,tight,snug,snug,loose,loose,loose,loose \
     --flat none,none,tight,snug,snug,loose,loose,loose --measured plate_x=117.8,peg_round=7.94 --date 2026-12-01 > /dev/null
 "$PY" -m p3d.analyze "$T" > /dev/null
+"$PY" -m p3d.printer --save "$C" --profile bambu-a1-mini --folder-only > /dev/null
 "$PY" -m p3d.printer "$C" > "${WORK}/printer-a1.json"
 T2="${C}/fit-test-smoke-x1c"
 mkdir -p "$T2"
 echo '{"profile": "smoke-x1c"}' > "${T2}/printer.json"
+"$PY" -m p3d.calibration --pin "$T2" > /dev/null
 "$PY" -m p3d.calibration --record "$T2" --round tight,snug,snug,loose,loose,loose,loose,loose \
     --flat tight,tight,snug,loose,loose,loose,loose,loose > /dev/null
 "$PY" -m p3d.printer "$T2" > "${WORK}/printer-x1c.json"
@@ -697,6 +706,12 @@ petg = load("printer-a1-petg.json")   # another material: the PLA test no longer
 assert petg["calibration"] is None and "fit_mm" not in petg and petg["clearance_mm"] == [0.2, 0.4], petg
 assert petg["calibration_other"][0]["material"] == "PLA", petg
 assert json.load(open(t / "calibration.json", encoding="utf-8"))["profile"] == "bambu-a1-mini"
+from p3d.calibration import fit_from_classes
+# no snug hole: the sliding fit is estimated, flagged, and never below the press fit (the analyze lower bound)
+fit, warn = fit_from_classes(["none", "none"] + ["loose"] * 6, "round")
+assert fit == {"press": 0.1, "slide": 0.1, "free": 0.1} and any("estimated" in x for x in warn), (fit, warn)
+fit, warn = fit_from_classes(["none", "tight"] + ["loose"] * 6, "round")
+assert fit == {"press": 0.05, "slide": 0.075, "free": 0.1} and any("estimated" in x for x in warn), (fit, warn)
 print("printer profiles and fit test ok")
 PY
 end

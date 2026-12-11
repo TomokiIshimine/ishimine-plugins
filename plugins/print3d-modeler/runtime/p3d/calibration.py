@@ -2,6 +2,9 @@
 
     python -m p3d.calibration --series
         the test piece's hole series and nominal sizes (JSON)
+    python -m p3d.calibration --pin TEST_DIR
+        fix the printer, nozzle and material the test is printed with: writes TEST_DIR/printer.json with the
+        settings that apply to TEST_DIR now (a {"profile": "<id>"} there picks a saved printer)
     python -m p3d.calibration --record TEST_DIR --round CLASSES --flat CLASSES
                               [--measured plate_x=118.1,plate_y=33.9,plate_z=6.02,peg_round=7.96,peg_flat=7.98]
                               [--date YYYY-MM-DD]
@@ -19,10 +22,14 @@ CLASSES lists one word per hole, holes 1-8 in order, for pushing the peg in from
   loose  goes in freely and wobbles (a free fit)
 
 The fit clearances per side (separately for round and flat fits) are the smallest hole clearance where the peg is at
-least tight (`press`), at least snug (`slide`) and loose (`free`). `clearance_mm` [press, free] becomes the range that
-p3d.analyze checks gaps against. The printer is the one that applies to TEST_DIR (`p3d.printer TEST_DIR`; a
-`{"profile": "<id>"}` printer.json there picks a saved printer); the result goes into printers.json in TEST_DIR's
-parent (print3d/) and in the plugin data folder, under that printer's profile id, and into TEST_DIR/calibration.json.
+least tight (`press`), at least snug (`slide`) and loose (`free`); with no snug hole, `slide` is estimated between the
+last tight and the first loose hole (or the first loose one) and a warning says so, always keeping press <= slide <=
+free. `clearance_mm` [press, free] becomes the range that p3d.analyze checks gaps against.
+
+The printer is the one pinned in TEST_DIR/printer.json by `--pin` when the test was made, so switching printers or
+materials before the results come back cannot file them under the wrong setup. The result goes into printers.json in
+TEST_DIR's parent (print3d/) and in the plugin data folder, under that printer's profile id, and into
+TEST_DIR/calibration.json.
 """
 from __future__ import annotations
 
@@ -32,9 +39,9 @@ import json
 import sys
 from pathlib import Path
 
-from .files import write_json
-from .printer import DEFAULT, check_profile_id, find_printer_cfg, load_library, load_printer, resolve, \
-    save_calibration
+from .files import read_json, write_json
+from .printer import DEFAULT, PRINTER_JSON, check_profile_id, find_printer_cfg, load_library, load_printer, \
+    profile_id, resolve, save_calibration
 
 TEST_ID = "fit-test-1"
 SERIES_MM = (0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40)   # hole clearance per side, holes 1-8
@@ -106,15 +113,19 @@ def fit_from_classes(classes: list[str], shape: str) -> tuple[dict, list[str]]:
         return None
 
     press, free = first(1), first(3)
-    slide = None
-    for c, r in zip(SERIES_MM, mono):
-        if r == 2:
-            slide = c
-            break
-    if slide is None and free is not None:
+    slide = first(2)
+    if slide is not None and slide == free:     # no snug hole: the sliding fit lies between tight and loose
         i = SERIES_MM.index(free)
-        before = SERIES_MM[i - 1] if i > 0 else free
-        slide = round((before + free) / 2, 3)   # no snug hole: halfway between the last tight one and the first loose
+        if i > 0 and mono[i - 1] == 1:
+            slide = round((SERIES_MM[i - 1] + free) / 2, 3)   # halfway between the last tight hole and the first loose
+            how = f"halfway between hole {i} (tight) and hole {i + 1} (loose)"
+        else:
+            how = f"the first loose hole (hole {i + 1}), since no hole before it took the peg"
+        warnings.append(f"{shape}: no hole was snug, so the sliding fit {slide:.3f} mm is estimated as {how}, not "
+                        f"measured")
+    if slide is None and press is not None:
+        warnings.append(f"{shape}: no hole was snug or loose, so the sliding fit needs more than "
+                        f"{SERIES_MM[-1]:.2f} mm per side")
     if press is None:
         warnings.append(f"{shape}: the peg went into no hole, so this printer needs more than "
                         f"{SERIES_MM[-1]:.2f} mm per side; check the slicer's flow and XY compensation first")
@@ -123,6 +134,8 @@ def fit_from_classes(classes: list[str], shape: str) -> tuple[dict, list[str]]:
                         f"smaller than drawn, so the real limit is below 0.00 mm (a press fit needs interference)")
     if press is not None and free is None:
         warnings.append(f"{shape}: no hole was loose, so a free fit needs more than {SERIES_MM[-1]:.2f} mm per side")
+    known = [v for v in (press, slide, free) if v is not None]
+    assert known == sorted(known), (press, slide, free)
     return {"press": press, "slide": slide, "free": free}, warnings
 
 
@@ -159,11 +172,29 @@ def make_test(results: dict, measured: dict, printer: dict, date: str) -> dict:
             "warnings": warnings}
 
 
-def record(test_dir: Path, results: dict, measured: dict, date: str | None = None) -> dict:
+def pin(test_dir: Path) -> dict:
+    """Write TEST_DIR/printer.json with the full settings (profile, nozzle, material...) that apply to it now."""
     test_dir = Path(test_dir)
     cfg, source = find_printer_cfg(test_dir)
     if cfg is None:
         raise ValueError("no printer is set for this folder: save the printer first (p3d.printer --save print3d ...)")
+    resolve(cfg)
+    pid = check_profile_id(profile_id(cfg) or "printer")
+    pinned = {"profile": pid, **{k: v for k, v in cfg.items() if k != "profile"}}
+    test_dir.mkdir(parents=True, exist_ok=True)
+    write_json(test_dir / PRINTER_JSON, pinned)
+    p = load_printer(test_dir)
+    return {"pinned": str(test_dir / PRINTER_JSON), "from": str(source), "profile": pid,
+            **{k: p.get(k) for k in ("name", "nozzle_mm", "material")}}
+
+
+def record(test_dir: Path, results: dict, measured: dict, date: str | None = None) -> dict:
+    test_dir = Path(test_dir)
+    own = test_dir / PRINTER_JSON
+    if not own.is_file() or not profile_id(read_json(own)) or len(read_json(own)) < 2:
+        raise ValueError(f"{own} does not pin the printer the test was printed with: run "
+                         f"p3d.calibration --pin {test_dir} with that printer, nozzle and material set first")
+    cfg, source = find_printer_cfg(test_dir)
     before = load_printer(test_dir)
     pid = check_profile_id(before["profile"])
     test = make_test(results, measured, resolve(cfg), date or dt.date.today().isoformat())
@@ -179,6 +210,7 @@ def record(test_dir: Path, results: dict, measured: dict, date: str | None = Non
 def main(argv) -> int:
     ap = argparse.ArgumentParser(prog="python -m p3d.calibration", description=__doc__.split("\n\n")[0])
     ap.add_argument("--series", action="store_true", help="print the test piece's holes and sizes")
+    ap.add_argument("--pin", metavar="TEST_DIR", help="fix the printer, nozzle and material of the fit test in TEST_DIR")
     ap.add_argument("--record", metavar="TEST_DIR", help="record the user's results for the fit test in TEST_DIR")
     ap.add_argument("--round", help="results for the round holes 1-8 (none/tight/snug/loose, comma separated)")
     ap.add_argument("--flat", help="results for the square holes 1-8 (none/tight/snug/loose, comma separated)")
@@ -188,6 +220,9 @@ def main(argv) -> int:
     try:
         if a.series:
             print(json.dumps(series(), ensure_ascii=False, indent=2))
+            return 0
+        if a.pin:
+            print(json.dumps(pin(Path(a.pin)), ensure_ascii=False, indent=2))
             return 0
         if a.record:
             if not (a.round and a.flat):
