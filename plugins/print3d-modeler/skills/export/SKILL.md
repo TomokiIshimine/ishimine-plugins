@@ -19,8 +19,9 @@ Target: $ARGUMENTS (defaults to the most recently updated model)
    If not, explain the state and let the user choose with AskUserQuestion between "review first, then export" and "export as is (with the risks stated)".
 4. Make sure the files are the design as it is saved now: read the 3D Builds design's files again (the user may have
    dragged sizes or edited by hand; the type's instructions say how). If anything changed, write the print file again
-   and run `p3d.builds` (step 4 of the `model` skill), and review again if the change is more than a size the user
-   chose.
+   and run `p3d.builds` (step 4 of the `model` skill), then measure and review again (steps 4–5 of the `model`
+   skill): a size changed by hand can break a fit or a wall that only the reviews check. To export without the new
+   review, the user must choose it with AskUserQuestion after you state the risk.
 5. Bring the design notes up to date ("Design-intent comments in the design" in `modeling-conventions`): the notes at
    the top of the main file describe the final design, every `// why:` matches its current value, and "Reusable
    know-how" holds what the reviews and the user's feedback taught (see `history.md` and `reviews/`). Change only

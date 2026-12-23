@@ -312,6 +312,11 @@ def import_dir(d: str | Path, project: str | Path | None = None, title: str | No
                           f"({', '.join(sorted(str(x or 'default') for x in layers))}): give them all the same "
                           "`layer:` in `made by print(...)`")
     model_settings = dict(extra_model)
+    # the kind of supports for the whole model reaches only the pieces 3D Builds gives supports; the others keep none
+    support_kind = model_settings.pop("supports", None)
+    if support_kind and not any(p["settings"].get("supports") for p in pieces):
+        raise BuildsError(f"print-settings.json gives the model {support_kind} supports, but 3D Builds prints every "
+                          "piece without supports: add `supports: true` to a part's `made by print(...)` first")
     if layers and next(iter(layers)) is not None:
         model_settings["layer_height"] = next(iter(layers))
 
@@ -419,6 +424,8 @@ def import_dir(d: str | Path, project: str | Path | None = None, title: str | No
     groups_settings = {}
     for p, g in zip(pieces, gids):
         s = {k: v for k, v in p["settings"].items() if k != "layer_height"}
+        if support_kind and s.get("supports"):
+            s["supports"] = support_kind
         s = _merge(s, extra_groups.get(g, {}), f"piece {p['name']!r}")
         if s:
             groups_settings[g] = s

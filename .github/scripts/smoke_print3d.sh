@@ -521,6 +521,39 @@ for bad in '{"model": {"walls": 3}}' '{"pieces": {"Hook": {"supports": "none"}}}
     fi
 done
 rm "${S}/print-settings.json"
+# the kind of supports for the whole model reaches only the pieces 3D Builds prints with supports
+"$PY" - "${FX}/settings.3mf" "${S}/out/builds/print.3mf" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as zi, zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as zo:
+    for f in zi.namelist():
+        t = zi.read(f).decode()
+        if f == "Metadata/model_settings.config":     # as 3D Builds writes `supports: true` on the hook
+            t = t.replace('<metadata key="name" value="Hook"/>',
+                          '<metadata key="name" value="Hook"/><metadata key="enable_support" value="1"/>', 1)
+        zo.writestr(f, t)
+PY
+echo '{"model": {"supports": "tree"}}' > "${S}/print-settings.json"
+echo '{"preset": "bambu-a1"}' > "${S}/printer.json"
+"$PY" -m p3d.builds "$S" --project "${FX}/settings" > /dev/null
+"$PY" -m p3d.export "$S" > "${WORK}/export-supports.json"
+"$PY" - "${WORK}/export-supports.json" "${S}/out/final/settings.3mf" <<'PY'
+import json, re, sys, zipfile
+r = json.load(open(sys.argv[1]))
+pcs = r["print_settings"]["pieces"]
+assert pcs["hook"]["settings"]["supports"] == "tree" and "supports" not in pcs["base"]["settings"], pcs
+assert "supports" not in r["print_settings"]["model"], r["print_settings"]["model"]
+cfg = zipfile.ZipFile(sys.argv[2]).read("Metadata/model_settings.config").decode()
+objs = dict(re.findall(r'<object id="\d+">\s*<metadata key="name" value="([^"]+)"/>(.*?)</object>', cfg, re.S))
+assert '<metadata key="enable_support" value="1"/>' in objs["Hook"] and "enable_support" not in objs["Base"], objs
+ps = json.loads(zipfile.ZipFile(sys.argv[2]).read("Metadata/project_settings.config"))
+assert "enable_support" not in ps["different_settings_to_system"][0], ps["different_settings_to_system"]
+print("model-wide kind of supports ok")
+PY
+cp "${FX}/settings.3mf" "${S}/out/builds/print.3mf"
+if "$PY" -m p3d.builds "$S" > /dev/null 2>&1; then
+  echo "::error::p3d.builds gave tree supports to a model 3D Builds prints without supports"; exit 1
+fi
+rm "${S}/print-settings.json"
 "$PY" - <<'PY'
 from p3d.print_settings import bed_type, check_layer_height, normalize
 for bad, whole, words in (({"wals": 3}, True, "unknown print setting"), ({"layer_height": 0.2}, False, "whole model only"),

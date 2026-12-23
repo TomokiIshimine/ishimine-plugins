@@ -95,7 +95,7 @@ mkdir -p DIR/design && cp <root>/project/*.txt DIR/design/
 - If the point or the intent can be read two ways, ask back in the same thread (and wait); otherwise go ahead.
 - If the feedback needs the design rethought, go back to step 2; if it only changes dimensions, go back to step 3. Either way, pass step 4 and the step 5 review before showing it again.
 - Then reply in the thread with what you changed, and point at it with the cursor. The user resolves the thread. Comments not sent to Claude: tell the user about them, do not act on them.
-- Hand edits: the user may drag sizes or edit by hand on the page. Before the next change, read the design's files again (3D Builds' instructions say how), write the print file again and run step 4, and record the change in spec.md as feedback.
+- Hand edits: the user may drag sizes or edit by hand on the page. Before the next change, read the design's files again (3D Builds' instructions say how), write the print file again, run steps 4 and 5 (measure and review: a size changed by hand can break a fit or a wall), and record the change in spec.md as feedback.
 - Update the comments in the design with the change and its reason (`[user]`, with the old value). Options the user turned down and why go into "Reusable know-how": they save the next design from asking again.
 - If comments do not reach you (no notification in this app), the user can say "look at my comments": read the design's open threads and handle each as above.
 
