@@ -1,0 +1,56 @@
+partdown 2
+// Design notes: Phone stand
+// - Purpose: holds a phone upright on a desk for video calls (R1, R2)
+// - Key decisions: 25° backrest lean (R4), cable slot under the phone (R5), base printed flat on the bed
+// - Reusable know-how:
+//   - A rib behind the backrest stops it flexing when the screen is tapped
+//   - The lip overlaps the base by its full width, so the two fuse into one solid
+part "Phone stand" {
+  material "PLA"
+  color "#e9e4d8"
+  // why: [user] holds a phone, so 3 walls and 25 % infill instead of the 2 / 15 % default (R3)
+  made by print(walls: 3, infill: 25)
+
+  // why: [measured] phone 76 mm wide with case, +2 mm each side (R1)
+  param width: length = 80 in 60..120 "Width"
+  param depth: length = 90 in 70..120 "Depth of the base"
+  // why: [rule] 6 mm = 15 layers of 0.2 mm; stiff enough not to warp on the bed
+  param base_t: length = 6 in 4..10 "Base thickness"
+  // why: [user] 25° from upright was what the user liked on the page (F1, was 20°)
+  param lean: angle = 25 in 10..40 "Backrest lean from vertical"
+  param back_len: length = 100 in 70..140 "Backrest length"
+  param back_t: length = 7 in 5..10 "Backrest thickness"
+  // why: [measured] USB-C plug 12 mm wide, +2 mm each side (R5)
+  param slot_w: length = 16 in 10..24 "Cable slot width"
+  // why: [derived] phone 12 mm thick with case + 6 mm, so the phone cannot tip over the lip (R2)
+  param lip_h: length = 18 in 10..25 "Front lip height"
+
+  let front = -depth / 2 - 5
+  let back_y = -20
+  let rise = back_len * cos(lean)
+  let run = back_len * sin(lean)
+
+  // The plate that sits on the desk
+  sketch base_side on yz { slab = rect(depth, base_t, center: [front + depth / 2, base_t / 2], corner: 1) }
+  base = extrude(base_side, width, both: true)
+
+  // why: the lip stops the phone sliding forward; it overlaps the base so they fuse
+  sketch lip_side on yz { lip = rect(6, lip_h, center: [front + 3, lip_h / 2]) }
+  lip = extrude(lip_side, width, both: true)
+
+  // The backrest the phone leans on. why: [rule] 25° from upright is well inside the 45° overhang limit, no supports
+  sketch back_side on yz { slab = polygon([[back_y, 0], [back_y + back_t, 0], [back_y + back_t + run, rise], [back_y + run, rise]]) }
+  backrest = extrude(back_side, width, both: true)
+
+  // why: a rib behind the backrest keeps it from bending back when the screen is tapped
+  sketch rib_side on yz { rib = polygon([[back_y + back_t - 1, base_t - 1], [back_y + back_t + 45, base_t - 1], [back_y + back_t + run * 0.5 - 1, rise * 0.5]]) }
+  rib = extrude(rib_side, 8, both: true)
+
+  // why: lets a charging cable pass under the phone (R5)
+  sketch slot_plan on yz { gap = rect(40, 30, center: [front + 14, 0]) }
+  cable_slot = cut(slot_plan, depth: slot_w, both: true)
+
+  soft_top = fillet(edges(backrest.end), 2)
+  // why: [rule] the largest flat face goes on the bed; no fillet on its edges, so it does not lift
+  frame print_bed = place(base.bottom, at: [0, 0])
+}

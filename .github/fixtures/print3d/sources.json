@@ -1,0 +1,49 @@
+{
+ "phone-stand.3mf": {
+  "examples:phone_stand.part.txt": "6e8a1560c56efde08fff75457e4eadb3ca185736aef4f0beb025f539f9c2d064"
+ },
+ "box-with-lid.3mf": {
+  "examples:box_with_lid/box.part.txt": "729b33ccba2ee5e4362c252563483b9e0da1608c199e6f8f662541ccd22a4c8d",
+  "examples:box_with_lid/lid.part.txt": "aab7dbabf78fb29dafc6d93f1a7dc15475b0735e911723464a5f7f8dc9c29378",
+  "examples:box_with_lid/main.asm.txt": "a9843f458bdffd1ba546992f76a32e387c0e802f5420b5399e765af9d5e581c6"
+ },
+ "multicolor-plate-1.3mf": {
+  "fixtures:multicolor/dot.part.txt": "ff9b2192b79d39d59cb9773f9ce5680c1d0419d80568f92f19ad36dd9ec7affc",
+  "fixtures:multicolor/main.asm.txt": "e1a30fba462115b19450181be1405bb4f46ff179fe75e08c9ca70addb886097b",
+  "fixtures:multicolor/stripe.part.txt": "f0ab59cb3e5baf5705d2aef42ff206145f1eac1aa9ee6591f25a2f66b99f8cf2",
+  "fixtures:multicolor/tag.part.txt": "425d2e922cd5bf8cd7ac78501f67f0ba39e60e24be6be7ecda4adc3f912a3199"
+ },
+ "multicolor-plate-2-pla.3mf": {
+  "fixtures:multicolor/dot.part.txt": "ff9b2192b79d39d59cb9773f9ce5680c1d0419d80568f92f19ad36dd9ec7affc",
+  "fixtures:multicolor/main.asm.txt": "e1a30fba462115b19450181be1405bb4f46ff179fe75e08c9ca70addb886097b",
+  "fixtures:multicolor/stripe.part.txt": "f0ab59cb3e5baf5705d2aef42ff206145f1eac1aa9ee6591f25a2f66b99f8cf2",
+  "fixtures:multicolor/tag.part.txt": "425d2e922cd5bf8cd7ac78501f67f0ba39e60e24be6be7ecda4adc3f912a3199"
+ },
+ "settings.3mf": {
+  "fixtures:settings/base.part.txt": "07cc6221d07c0679e4558bf40f15ddae5685e02a58758d94a119107247614f7e",
+  "fixtures:settings/hook.part.txt": "c54b387e314be37c193b48a28561133185927de5fc8f1c8224774d51aec9b0d2",
+  "fixtures:settings/main.asm.txt": "ac60d16235398a6a06b1858a987d6c133129c9e33fb72e0522bfba7f07313d99"
+ },
+ "layers.3mf": {
+  "fixtures:layers/main.asm.txt": "8e5d35db36a85b257ff6febbb06ebe541dbacb145ffdd340bdabaed186958240",
+  "fixtures:layers/plate.part.txt": "fbf1e686ee44230aa1e5fe914a67a96d37f16dc963bafc842f8cc86de878affe",
+  "fixtures:layers/top.part.txt": "229a52a856637132787c5373254a1ba1e407c965b9a6a48473fb1a31ba22d104"
+ },
+ "layers-0.3.3mf": {
+  "fixtures:layers/main.asm.txt": "8e5d35db36a85b257ff6febbb06ebe541dbacb145ffdd340bdabaed186958240",
+  "fixtures:layers/plate.part.txt": "fbf1e686ee44230aa1e5fe914a67a96d37f16dc963bafc842f8cc86de878affe",
+  "fixtures:layers/top.part.txt": "229a52a856637132787c5373254a1ba1e407c965b9a6a48473fb1a31ba22d104"
+ },
+ "fit-test.3mf": {
+  "fit-test:main.asm.txt": "4e84543161bc153ec783adb1311f22b2e1f7d905c4ef6f96a262e1c50718abe0",
+  "fit-test:peg_flat.part.txt": "0efd65f1d1829545c49a6769da7dfa6ad2548bec0b504dd8b9d6f163fb1043bb",
+  "fit-test:peg_round.part.txt": "004184719a3ac8ae4afe7f80851d0e808872a5e82dfd2aaa6f269eb901792208",
+  "fit-test:plate.part.txt": "4eb21f9adac38420a01d773684bf79f9b16316d632aa262d11a820cb29fc50e4"
+ },
+ "inlay.3mf": {
+  "fixtures:inlay/cover.part.txt": "917c4e9ff109283d3d012681e439df507cfdd2558fdff0d44b5c908dd6a2b2c7",
+  "fixtures:inlay/main.asm.txt": "571f0abe9488b09db34a7500a074c0e22e0ae2eaaa9323ff9624d616fdfa07cc",
+  "fixtures:inlay/mark.part.txt": "4ed76b43ab321c135b8991dfb879a1929945556fa9382f7191ec611abad6753a",
+  "fixtures:inlay/plate.part.txt": "4c84b71f282de4d80209c5f21a0dc1703c27ee82d8afa14e6befaaf67066d215"
+ }
+}

@@ -36,4 +36,5 @@ Do not ask about colors by default: most prints are one color, and that flow sta
 ## Tips
 - Rephrase technical terms: overhang = "a part that sticks out with nothing underneath; it needs support material", bridge = "a horizontal span supported only at both ends, like a bridge", layer lines = "the visible lines between printed layers".
 - Briefly note the effect of each option (strength, look, print time, whether supports are needed).
-- For numbers, adding "a rough value is fine" makes them easier to answer. Mention that the user can check them later in the viewer.
+- For numbers, adding "a rough value is fine" makes them easier to answer. Mention that the user can drag the main sizes on the 3D Builds page later and see the change.
+- Places and directions: do not ask the user to describe them in words. Once the design exists they can click the spot on the 3D Builds page and comment there.

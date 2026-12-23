@@ -29,23 +29,17 @@ AREAS: dict[str, tuple[list[str], list[str]]] = {
     ),
     "python_lint": (["*.py", "ruff.toml"], []),
     "shell_lint": (["*.sh"], []),
-    # Build the sample model and run every p3d CLI (Python 3.13).
+    # Read the 3D Builds print files in .github/fixtures/print3d and run every p3d CLI (Python 3.13).
     "print3d_smoke": (
-        [f"{P3D}/runtime/*", f"{P3D}/skills/model/examples/*", f"{P3D}/skills/calibrate/templates/*",
-         ".github/scripts/smoke_print3d.sh", ".github/scripts/check_viewer.py"],
-        [f"{P3D}/runtime/viewer/vendor/THREE_LICENSE.txt"],
+        [f"{P3D}/runtime/*", f"{P3D}/skills/model/examples/*", ".github/fixtures/print3d/*",
+         ".github/scripts/smoke_print3d.sh"],
+        [".github/fixtures/print3d/README.md"],
     ),
     # Also run on the oldest supported Python: only when Python code or dependencies change.
     "print3d_py310": (
         [f"{P3D}/runtime/p3d/*", f"{P3D}/runtime/requirements.txt", f"{P3D}/runtime/setup_env.sh",
-         f"{P3D}/skills/model/examples/*", f"{P3D}/skills/calibrate/templates/*", ".github/scripts/smoke_print3d.sh"],
+         ".github/scripts/smoke_print3d.sh"],
         [],
-    ),
-    # Open the generated viewers in headless Chromium.
-    "print3d_viewer": (
-        [f"{P3D}/runtime/viewer/*", f"{P3D}/runtime/p3d/*", f"{P3D}/skills/model/examples/*",
-         ".github/scripts/check_viewer.py"],
-        [f"{P3D}/runtime/viewer/vendor/THREE_LICENSE.txt"],
     ),
 }
 
@@ -72,7 +66,7 @@ def main(argv: list[str]) -> int:
     run_all = "--all" in argv
     files = [] if run_all else [line.strip() for line in sys.stdin if line.strip()]
     result, reasons = classify(files, run_all)
-    # print3d_py310 and print3d_viewer patterns are subsets of print3d_smoke, so 3.13 always runs with them.
+    # print3d_py310 patterns are a subset of print3d_smoke, so 3.13 always runs with them.
     pythons = (["3.10"] if result["print3d_py310"] else []) + (["3.13"] if result["print3d_smoke"] else [])
     for area, on in result.items():
         print(f"{area}={'true' if on else 'false'}")

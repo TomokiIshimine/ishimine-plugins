@@ -3,11 +3,15 @@
     python -m p3d.analyze <model folder>            # write analysis.json and print a summary
     python -m p3d.analyze <model folder> --stdout   # print the JSON without writing a file (for reviewers)
 
-Inputs: parts.json, out/parts/<id>.stl (design pose), printer.json (optional)
-Checks: watertightness, body count, build volume, minimum wall thickness, overhangs, bridges,
-        bed contact area and center of mass, clearance between pieces, alternative print orientations,
-        and for multi-color models the filaments (count, hidden parts, thin color details, color changes)
-Every position is reported in design-pose coordinates (the coordinates the user sees).
+Inputs: parts.json and out/parts/<id>.stl (written by p3d.builds from the 3D Builds print file), printer.json (optional)
+Checks: watertightness, body count, build volume, overhangs, bridges, bed contact area and center of mass, the layout
+        on the printer's plates, other ways up, and for multi-color models the filaments (count, hidden parts, thin
+        color details, color changes)
+Not here: wall thickness and the gaps between parts that fit together. 3D Builds measures those on the exact shape
+(`--check 'min_wall >= …'`, `--gap`, `--fit`); a mesh check gave false alarms on rounded edges, and the print file
+has no assembled position. analysis.json lists them under "measured_in_3d_builds" with the threshold to use.
+Every position is in piece coordinates: the piece as it lies on the bed in 3D Builds, footprint centered on (0, 0),
+lowest point at Z = 0, in mm.
 """
 from __future__ import annotations
 
@@ -26,19 +30,17 @@ from .bambu import max_filaments
 from .filament import normalize_material, used_filaments
 from .files import ANALYSIS_JSON, load_dir, load_mesh, print_filament_stl, print_stl, write_json
 from .layout import BLOCKED, DIAGONAL, EDGE_MARGINS_MM, bed_exclude, fits_bed, is_current
-from .meshutil import boolean, direction_label, fuse, np_default, place_on_bed, round_list, transformed
+from .meshutil import fuse, np_default, place_on_bed, round_list, transformed
 from .print_settings import with_layer_height
 from .printer import load_printer
 
-__all__ = ["analyze_dir", "group_overlays", "load_dir", "BLOCKING", "SEVERITY_RANK"]
+__all__ = ["analyze_dir", "load_dir", "BLOCKING", "SEVERITY_RANK"]
 
 BED_EPS = 0.2           # downward faces at or below this Z count as touching the bed
 MIN_REGION_MM2 = 2.0    # ignore overhang regions smaller than this (edges of fillets, etc.)
 THICK_SAMPLES = 6000
 SUPPORT_GAP_MM = 0.3    # a downward face with other geometry within this distance below it counts as supported
 MAX_REGIONS = 12        # overhang regions reported per piece (largest first)
-CLEARANCE_SAMPLES = 6000
-TOUCH_MM = 0.005        # surface samples closer than this count as touching
 
 SEVERITY_RANK = {"critical": 0, "major": 1, "warning": 2, "info": 3}
 BLOCKING = ("critical", "major")   # severities that make the automatic check FAIL
@@ -46,13 +48,14 @@ BLOCKING = ("critical", "major")   # severities that make the automatic check FA
 logging.getLogger("trimesh").setLevel(logging.ERROR)
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 
+# other ways up, as turns of the piece as it lies in 3D Builds (about fixed X, then Y)
 AXIS_CANDIDATES = {
-    "as designed": [0, 0, 0],
-    "upside down": [180, 0, 0],
-    "front face down": [-90, 0, 0],
-    "back face down": [90, 0, 0],
-    "right face down": [0, 90, 0],
-    "left face down": [0, -90, 0],
+    "as laid in 3D Builds": [0, 0, 0],
+    "turned over (X 180°)": [180, 0, 0],
+    "tipped X -90°": [-90, 0, 0],
+    "tipped X +90°": [90, 0, 0],
+    "tipped Y +90°": [0, 90, 0],
+    "tipped Y -90°": [0, -90, 0],
 }
 
 
@@ -184,27 +187,12 @@ def posed_overhang_mask(pm, design_parts, M, limit_deg):
     return overhang_mask(pm, limit_deg, [transformed(m, M) for m in design_parts])
 
 
-# --------------------------------------------------------------------- viewer overlays
-def group_overlays(pj, part_meshes, limit_deg):
-    """For the viewer: per group, the triangles needing support and touching the bed (design-pose coordinates)."""
-    out = {}
-    for g, gi in pj["print_orientation"]["groups"].items():
-        M = np.array(gi["matrix"], dtype=float)
-        design_parts = [part_meshes[p] for p in gi["parts"]]
-        fused = fuse(design_parts)
-        pm = transformed(fused, M)
-        om = posed_overhang_mask(pm, design_parts, M, limit_deg)
-        out[g] = {"overhang": np.round(fused.triangles[om], 3).ravel().tolist(),
-                  "contact": np.round(fused.triangles[bed_mask(pm)], 3).ravel().tolist()}
-    return out
-
-
 # --------------------------------------------------------------------- findings
 class Findings(list):
     """Collected findings. Each one is a dict with a fixed key order (written to analysis.json as is)."""
 
-    def add(self, severity, issue, *, check, part=None, direction=None, evidence="", suggestion="", location=None):
-        self.append({"severity": severity, "check": check, "part": part, "direction": direction,
+    def add(self, severity, issue, *, check, part=None, evidence="", suggestion="", location=None):
+        self.append({"severity": severity, "check": check, "part": part,
                      "issue": issue, "evidence": evidence, "suggestion": suggestion,
                      "location": round_list(location, 2) if location is not None else None})
 
@@ -223,6 +211,7 @@ class Limits:
         self.volume = p["build_volume_mm"]
         self.min_contact = float(p["min_bed_contact_mm2"])
         self.clearance = p["clearance_mm"]
+        self.fit = p.get("fit_mm")
 
     def as_dict(self):
         return {"min_wall_mm": self.min_wall, "min_feature_mm": self.nozzle, "overhang_limit_deg": self.overhang_deg,
@@ -230,23 +219,26 @@ class Limits:
 
 
 class GroupPose:
-    """One print_group (piece): its fused mesh in design pose and in print pose, with converters back to design pose."""
+    """One printed piece: its fused mesh in piece coordinates and placed on its plate, with a converter back."""
 
     def __init__(self, name, ginfo, part_meshes):
         self.name = name
         self.info = ginfo
         self.part_ids = ginfo["parts"]
-        self.parts = {p: part_meshes[p] for p in self.part_ids}     # design pose
+        self.parts = {p: part_meshes[p] for p in self.part_ids}     # piece coordinates
         self.fused = fuse(list(self.parts.values()))
         self.M = np.array(ginfo["matrix"], dtype=float)
         self.Minv = np.linalg.inv(self.M)
-        self.pm = transformed(self.fused, self.M)                    # print pose
+        self.pm = transformed(self.fused, self.M)                    # on its plate
 
     def to_design(self, pt):
+        """A point on the plate -> piece coordinates."""
         return (self.Minv @ np.r_[pt, 1.0])[:3]
 
-    def dir_design(self, vec):
-        return direction_label(self.Minv[:3, :3] @ np.asarray(vec))
+    def normal_design(self, vec):
+        """A direction on the plate -> piece coordinates (unit vector, rounded)."""
+        v = self.Minv[:3, :3] @ np.asarray(vec, dtype=float)
+        return round_list(v / max(np.linalg.norm(v), 1e-9), 2)
 
     def nearest_part(self, pt_design):
         return nearest_part(pt_design, self.parts)
@@ -260,12 +252,13 @@ def _check_mesh(gp: GroupPose, bodies: int, f: Findings):
         bad = [p for p in gp.part_ids if not gp.parts[p].is_watertight]
         f.add("critical", f"[{g}] The mesh is not closed (it has holes or flipped faces)", part=bad[0] if bad else None,
               evidence=f"is_watertight=False, open parts={bad}", check="watertight",
-              suggestion="Overlap solids by 0.5-1 mm so they fuse / check that 2D sketch outlines are closed")
+              suggestion="Overlap the bodies by 0.5-1 mm in 3D Builds so they join, and write the print file again")
     # 2. body count
     if bodies > 1:
         f.add("critical", f"[{g}] A piece printed in one go is split into {bodies} bodies (some part is floating)",
               evidence=f"split() bodies={bodies}", check="bodies",
-              suggestion="Overlap the parts by about 1 mm. If they are printed separately, use separate print_groups")
+              suggestion="Overlap the parts by about 1 mm in 3D Builds. If they print separately, drop `multicolor` / "
+                         "`piece` so 3D Builds prints them apart")
 
 
 def _check_build_volume(gp: GroupPose, lim: Limits, f: Findings) -> bool:
@@ -277,7 +270,7 @@ def _check_build_volume(gp: GroupPose, lim: Limits, f: Findings) -> bool:
         f.add("critical", f"[{gp.name}] Does not fit the build volume of {lim.printer['name']} {vol[0]}×{vol[1]}×{vol[2]} mm: "
               f"{why} (piece {size[0]:.1f}×{size[1]:.1f}×{size[2]:.1f} mm)",
               evidence=f"printer={lim.printer['name']}, source={lim.printer.get('source', 'default')}", check="build_volume",
-              suggestion="Change the print orientation / split it into separate print_groups / scale it down / "
+              suggestion="Lay another face on the bed (print_bed) / split it into parts / scale it down / "
                          "check that the printer setting is the user's printer")
     return ok
 
@@ -287,11 +280,11 @@ def _check_bed_contact(gp: GroupPose, lim: Limits, f: Findings) -> tuple[bool, f
     inside, contact = com_inside_contact(gp.pm)
     if contact <= 0:
         f.add("critical", f"[{g}] No flat face touches the bed", check="bed_contact",
-              suggestion="Add a flat bottom face / change the print orientation")
+              suggestion="Add a flat bottom face / lay another face on the bed (print_bed)")
     elif contact < lim.min_contact or not inside:
         f.add("major", f"[{g}] The bed contact is small or the center of mass is outside it, so it may tip over or detach while printing",
               evidence=f"contact area={contact:.1f}mm², center of mass inside contact={inside}", check="bed_contact",
-              suggestion="Widen the contact area / add a brim / change the print orientation")
+              suggestion="Widen the contact area / add a brim (print-settings.json) / lay another face on the bed")
     return inside, contact
 
 
@@ -309,7 +302,7 @@ def _check_overhangs(gp: GroupPose, lim: Limits, f: Findings) -> tuple[float, li
         is_flat = n[2] < -0.98
         span = short_side(r["mesh"], r["faces"]) if is_flat else None
         item = {"part": part, "area_mm2": round(r["area"], 1), "center": round_list(c_design),
-                "facing": gp.dir_design(n), "flat": bool(is_flat),
+                "normal": gp.normal_design(n), "flat": bool(is_flat),
                 "bridge_span_mm": round(span, 1) if span is not None else None}
         items.append(item)
         if is_flat and span is not None and span <= max_bridge:
@@ -317,42 +310,15 @@ def _check_overhangs(gp: GroupPose, lim: Limits, f: Findings) -> tuple[float, li
             continue   # short bridges usually print without support (info only)
         if is_flat:
             f.add("warning", f"[{g}] A downward horizontal face (short side {span:.1f} mm) exceeds the {max_bridge:g} mm bridge limit. Needs support",
-                  part=part, direction=item["facing"], location=c_design, check="bridge",
-                  evidence=f"area={r['area']:.1f}mm², short side={span:.1f}mm",
-                  suggestion="Add support / use a 45° chamfer or an arch / change the orientation")
+                  part=part, location=c_design, check="bridge",
+                  evidence=f"area={r['area']:.1f}mm², short side={span:.1f}mm, normal={item['normal']}",
+                  suggestion="Add support / use a 45° chamfer or an arch / lay another face on the bed")
         else:
             f.add("warning", f"[{g}] Overhang beyond {limit:g}° (area {r['area']:.0f} mm²). Needs support",
-                  part=part, direction=item["facing"], location=c_design, check="overhang",
-                  evidence=f"area={r['area']:.1f}mm²",
-                  suggestion="Add support / chamfer it to 45° or less / change the orientation")
+                  part=part, location=c_design, check="overhang",
+                  evidence=f"area={r['area']:.1f}mm², normal={item['normal']}",
+                  suggestion="Add support / chamfer it to 45° or less / lay another face on the bed")
     return round(sum(r["area"] for r in regs), 1), items, bridges
-
-
-def _check_walls(gp: GroupPose, lim: Limits, f: Findings) -> dict:
-    """Wall thickness and fine detail. Returns the measurements for the group result."""
-    th, pts = wall_thickness(gp.pm)
-    if not len(th):
-        return {}
-    min_wall, nozzle = lim.min_wall, lim.nozzle
-    thin = th < min_wall
-    res = {"min_wall_mm": round(float(th.min()), 2), "wall_p01_mm": round(float(np.percentile(th, 1)), 2),
-           "thin_samples": int(thin.sum())}
-    if thin.sum() < 3:
-        return res
-    by_part: dict[str, list] = {}       # thin spots grouped by part
-    for t, p in zip(th[thin], pts[thin]):
-        pd = gp.to_design(p)
-        by_part.setdefault(gp.nearest_part(pd), []).append((t, pd))
-    for part, items in by_part.items():
-        if len(items) < 3:
-            continue
-        tmin, ploc = min(items, key=lambda x: x[0])
-        what = "Too fine to print" if tmin < nozzle else "Wall too thin"
-        f.add("major", f"[{gp.name}] {what} (minimum {tmin:.2f} mm, needs {min_wall:.1f} mm or more)",
-              part=part, location=ploc, check="wall_thickness",
-              evidence=f"{len(items)} thickness samples below {min_wall:.1f}mm, minimum {tmin:.2f}mm",
-              suggestion=f"Thicken to {min_wall:.1f} mm or more (ideally {min_wall * 1.5:.1f} mm)")
-    return res
 
 
 def _orientation_candidates(gp: GroupPose, lim: Limits) -> list:
@@ -375,7 +341,8 @@ def _check_orientation(gp: GroupPose, current_overhang: float, cands: list, f: F
         f.add("warning", f"[{gp.name}] Printing \"{best['name']}\" (rotation {best['rotation_deg']}) would likely need less support",
               check="orientation",
               evidence=f"overhang area now {current_overhang:.0f}mm² -> {best['overhang_area_mm2']:.0f}mm²",
-              suggestion="Decide with the user, also weighing visible faces (layer lines, support marks) and strength direction")
+              suggestion="Decide with the user, also weighing visible faces (layer lines, support marks) and strength "
+                         "across layers; to change it, set the part's print_bed frame in 3D Builds")
 
 
 def _analyze_group(gp: GroupPose, lim: Limits, f: Findings) -> dict:
@@ -394,45 +361,14 @@ def _analyze_group(gp: GroupPose, lim: Limits, f: Findings) -> dict:
     gres["overhang_area_mm2"] = area
     gres["overhang_regions"] = regs
     gres["bridges"] = bridges
-    gres.update(_check_walls(gp, lim, f))
     gres["orientation_candidates"] = _orientation_candidates(gp, lim)
     _check_orientation(gp, area, gres["orientation_candidates"], f)
     return gres
 
 
-# --------------------------------------------------------------------- clearance between pieces
-def _check_clearances(poses: list[GroupPose], part_meshes, lim: Limits, f: Findings) -> list:
-    """Pieces printed separately and assembled: overlap and too-tight gaps in the assembled (design) position."""
-    lo_c, hi_c = lim.clearance
-    out = []
-    for i, ga in enumerate(poses):
-        for gb in poses[i + 1:]:
-            a, b, A, B = ga.name, gb.name, ga.fused, gb.fused
-            inter = boolean([A, B], "intersection")
-            iv = float(inter.volume) if inter is not None and len(inter.faces) else 0.0
-            pa, _ = trimesh.sample.sample_surface_even(A, CLEARANCE_SAMPLES)
-            _, dist, _ = trimesh.proximity.closest_point(B, pa)
-            tight = (dist > TOUCH_MM) & (dist < lo_c)
-            gap = float(dist[tight].min()) if tight.any() else None
-            k = int(np.argmin(np.where(tight, dist, np.inf))) if tight.any() else None
-            out.append({"a": a, "b": b, "touching_samples": int((dist <= TOUCH_MM).sum()),
-                        "tight_gap_mm": round(gap, 3) if gap is not None else None,
-                        "tight_samples": int(tight.sum()), "overlap_mm3": round(iv, 2)})
-            if iv > 0.01:
-                f.add("major", f"Pieces {a} and {b} overlap in the assembled position ({iv:.1f} mm³)",
-                      part=None, check="clearance", evidence=f"intersection volume={iv:.2f}mm³",
-                      suggestion=f"Leave a {lo_c}-{hi_c} mm gap where they fit together")
-            elif tight.sum() >= 5:
-                f.add("major", f"The gap between pieces {a} and {b} is only {gap:.2f} mm, so they may not fit (target {lo_c}-{hi_c} mm)",
-                      location=pa[k], part=nearest_part(pa[k], part_meshes), check="clearance",
-                      evidence=f"{int(tight.sum())} gap samples below {lo_c}mm, minimum {gap:.3f}mm",
-                      suggestion=f"Widen the gap to {lo_c}-{hi_c} mm (per side)")
-    return out
-
-
 # --------------------------------------------------------------------- layout on the bed
 def _check_layout(pj: dict, lim: Limits, f: Findings) -> dict:
-    """How the pieces sit on the printer's plates (laid out by LabeledModel.build, see p3d.layout)."""
+    """How the pieces sit on the printer's plates (laid out by p3d.builds, see p3d.layout)."""
     lay = pj.get("print_layout")
     groups = pj["print_orientation"]["groups"]
     name, vol = lim.printer["name"], [float(v) for v in lim.volume]
@@ -444,7 +380,7 @@ def _check_layout(pj: dict, lim: Limits, f: Findings) -> dict:
               evidence=f"parts.json print_layout={lay and [lay['bed_mm'], lay['spacing_mm'], lay.get('exclude_mm', [])]}, "
                        f"printer={[vol, lim.printer['part_spacing_mm'], bed_exclude(lim.printer)]} "
                        "(bed, part spacing, areas kept free)",
-              suggestion="Run model.py again so the pieces are laid out on the current printer's bed")
+              suggestion="Run p3d.builds again so the pieces are laid out on the current printer's bed")
         return {"plates": None, "stale": True}
     if lay["plates"] > 1:
         per = {}
@@ -518,7 +454,7 @@ def _check_filaments(d: Path, pj: dict, poses: list[GroupPose], lim: Limits, f: 
                 f.add("warning", f"[{g}] Part {pid} is completely covered by later parts of other filaments, so its "
                       f"filament ({names.get(part_fil[pid], part_fil[pid])}) does not print at all", part=pid,
                       check="filaments", evidence=f"filaments printed in {g}: {regions}",
-                      suggestion="Move the part, change the order the parts are added (later parts win), or remove it")
+                      suggestion="Move the part, or remove it; where colors overlap, the later part in the print file wins")
         mats = {mat_of[fid].split()[0] for fid in regions}
         if len(mats) > 1:
             f.add("warning", f"[{g}] One piece mixes {' and '.join(sorted(mats))}, which bond poorly to each other, "
@@ -580,7 +516,6 @@ def analyze_dir(d: str | Path, write: bool = True) -> dict:
 
     poses = [GroupPose(g, gi, part_meshes) for g, gi in pj["print_orientation"]["groups"].items()]
     groups_out = [_analyze_group(gp, lim, findings) for gp in poses]
-    clearances = _check_clearances(poses, part_meshes, lim, findings) if len(poses) > 1 else []
     layout = _check_layout(pj, lim, findings)
     filaments = _check_filaments(d, pj, poses, lim, findings)
 
@@ -595,7 +530,12 @@ def analyze_dir(d: str | Path, write: bool = True) -> dict:
             "counts": {s: sum(x["severity"] == s for x in findings) for s in SEVERITY_RANK},
         },
         "groups": groups_out,
-        "clearances": clearances,
+        "measured_in_3d_builds": {
+            "wall_thickness": {"min_wall_mm": lim.min_wall, "min_feature_mm": lim.nozzle,
+                               "command": f"--only <part>.part.txt --check 'min_wall >= {lim.min_wall:g} mm'"},
+            "clearance": {"clearance_mm": lim.clearance, "fit_mm": lim.fit,
+                          "command": "--gap <part>:<other> / --fit <part>,<other> --way=… (--grow from the printer's fit test)"},
+        },
         "layout": layout,
         **({"filaments": filaments} if filaments else {}),
         "findings": list(findings),

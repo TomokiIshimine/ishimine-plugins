@@ -1,0 +1,8 @@
+partdown 2
+assembly "Inlay" {
+  use plate = part("plate.part")
+  use mark = part("mark.part")
+  use cover = part("cover.part")
+  joint m = fixed(plate.spot, mark.foot)
+  joint c = fixed(plate.cover_spot, cover.foot)
+}

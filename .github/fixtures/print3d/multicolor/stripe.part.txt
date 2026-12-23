@@ -1,0 +1,9 @@
+partdown 2
+part "Stripe" {
+  color "#1a1a1a"
+  made by print(multicolor: true)
+  // sunk 1 mm into the tag and standing 1 mm proud: the later part wins the shared volume
+  sketch plan on xy { outline = rect(40, 6) }
+  body = extrude(plan, 2)
+  frame foot = place(body.start, at: [0, 0])
+}

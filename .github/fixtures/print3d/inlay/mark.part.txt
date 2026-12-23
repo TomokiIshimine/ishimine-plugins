@@ -1,0 +1,9 @@
+partdown 2
+part "Mark" {
+  material "PLA"
+  color "#f2f2f2"
+  made by print(multicolor: true)
+  sketch plan on xy { outline = rect(4, 4) }
+  body = extrude(plan, 2)
+  frame foot = place(body.start, at: [0, 0])
+}

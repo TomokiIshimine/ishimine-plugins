@@ -1,10 +1,13 @@
 """Filaments for multi-color printing: materials, colors, and which filament prints where.
 
-A model names its filaments by color and material (LabeledModel.add_filament), never by AMS slot: the slicer maps
-them to whatever is loaded when the job is sent (Bambu Studio matches type and nearest color). A model whose parts
-use two or more filaments is a multi-color model; with none or one, every output is the same as for a one-color model.
+Filaments are named by color and material, never by AMS slot: the slicer maps them to whatever is loaded when the
+job is sent (Bambu Studio matches type and nearest color). In 3D Builds each color is a part with `multicolor: true`;
+its print file numbers the filaments, and p3d.builds takes each filament's color and material from the design's part
+files. A model whose parts use two or more filaments is a multi-color model; with none or one, every output is the
+same as for a one-color model.
 
-Where parts of different filaments overlap, the part added later wins: its filament prints the shared volume.
+Where parts of different filaments overlap, the later part in the print file wins: its filament prints the shared
+volume.
 """
 from __future__ import annotations
 

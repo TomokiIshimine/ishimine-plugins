@@ -1,23 +1,16 @@
 """Python runtime for print3d-modeler.
 
-Use it from the model script (model.py), run as `PYTHONPATH=<runtime directory> <python> model.py`:
+The shapes are designed in Claude 3D Builds. The runtime takes the print file 3D Builds writes and adds what a print
+needs on the user's printers:
 
-    from p3d import LabeledModel
-    from build123d import *
+    python -m p3d.builds <model folder> --project <design>/project   # out/builds/print.3mf -> parts.json, out/, analysis.json
+    python -m p3d.analyze <model folder>                              # printability measurements again
+    python -m p3d.export <model folder>                               # Bambu Studio project / 3MF / STL in out/final/
 
-    m = LabeledModel("pen-stand", title="Pen stand", lang="en")
-    m.add_part("base", "Base", Cylinder(40, 8, align=(Align.CENTER, Align.CENTER, Align.MIN)),
-               key_dims={"diameter": 80, "height": 8}, requirements=["R1"])
-    m.set_print_orientation(rotation_deg=(0, 0, 0), bed_face="bottom of the base")
-    m.build(__file__)   # writes out/, parts.json, analysis.json and viewer.html next to model.py
-
-Coordinate system (shared by everyone, never changes): millimeters, up = +Z (Z=0 is the bed),
-front = -Y, right = +X.
+Positions in parts.json and analysis.json are piece coordinates: millimeters, each printed piece as it lies on the bed
+in 3D Builds (its print_bed face down), footprint centered on (0, 0), lowest point at Z = 0.
 """
-from .model import LabeledModel  # noqa: F401
-from .meshutil import DIRECTION_LABELS  # noqa: F401
-
-__all__ = ["LabeledModel", "load_printer", "PRESETS", "DIRECTION_LABELS"]
+__all__ = ["load_printer", "PRESETS"]
 
 
 def __getattr__(name):

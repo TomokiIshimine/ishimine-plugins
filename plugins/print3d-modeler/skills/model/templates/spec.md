@@ -19,15 +19,11 @@
 
 | ID | Type | Requirement | How to verify |
 |---|---|---|---|
-| R1 | dimension | Overall size about 80 W × 90 D × 100 H mm (±5 mm) | Measure the bounding box with measure |
+| R1 | dimension | Overall size about 80 W × 90 D × 100 H mm (±5 mm) | Size in parts.json / 3D Builds measure |
 | R2 | function | Holds a 12 mm thick phone (with case) upright | Gap between backrest and front lip ≥ 14 mm |
 | R3 | printing | Prints without supports | Overhang area in analysis |
 
-## Parts and directions
-- Coordinates: up = +Z (Z=0 is the bed), front = −Y, right = +X, millimeters
-- Face treated as the front: <e.g. the side where the phone sits>
-
 ## User feedback history
-<!-- Record feedback from the viewer check or chat: the user's own words + the mapped part, direction and requirement ID -->
-| Version | Feedback (user's words) | Part / direction | Requirement updated |
-|---|---|---|---|
+<!-- Record each comment on the 3D Builds page or chat instruction: the user's own words + the part and point (mm, in that part's axes) it came with + the requirement it changed -->
+| ID | Version | Feedback (user's words) | Part / point (mm) | Requirement updated |
+|---|---|---|---|---|

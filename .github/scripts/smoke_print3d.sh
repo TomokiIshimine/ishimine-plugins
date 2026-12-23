@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# End-to-end smoke test for print3d-modeler: build the sample model with the plugin runtime and
-# run every CLI the skills use (analyze / measure / viewer / printer / print_settings / export / check3mf).
+# End-to-end smoke test for print3d-modeler: bring Claude 3D Builds print files into model folders with the plugin
+# runtime and run every CLI the skills use (builds / analyze / printer / print_settings / export / check3mf /
+# calibration).
 #
 #   .github/scripts/smoke_print3d.sh <python> <work dir>
 #
-# <python> is the interpreter printed by runtime/setup_env.sh. The model folder ends up in
-# <work dir>/phone-stand (kept so CI can upload it).
+# <python> is the interpreter printed by runtime/setup_env.sh. The print files are real 3D Builds output kept in
+# .github/fixtures/print3d/ (CI cannot run 3D Builds); the first step checks that they still match their designs.
+# The model folders end up in <work dir> (kept so CI can upload them).
 set -euo pipefail
 
 PY="$1"
@@ -13,99 +15,105 @@ WORK="$2"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PLUGIN="${REPO}/plugins/print3d-modeler"
 RT="${PLUGIN}/runtime"
-M="${WORK}/phone-stand"
-
-rm -rf "$M"
-mkdir -p "$M"
-cp "${PLUGIN}/skills/model/examples/phone_stand_model.py" "${M}/model.py"
+FX="${REPO}/.github/fixtures/print3d"
+EX="${PLUGIN}/skills/model/examples"
+mkdir -p "$WORK"
 
 step() { echo; echo "::group::$*"; }
 end() { echo "::endgroup::"; }
-need() { for f in "$@"; do [ -s "${M}/${f}" ] || { echo "::error::missing or empty: ${f}"; exit 1; }; done; }
-
-step "model.py (LabeledModel.build)"
-(cd "$M" && PYTHONPATH="$RT" "$PY" model.py) | tee "${WORK}/build.json"
-end
-need parts.json analysis.json viewer.html out/model.glb out/model.stl out/model.step \
-     out/parts/base.stl out/parts/backrest.stl out/parts/front_lip.stl out/parts/rib.stl out/print/main.stl
-"$PY" - "${WORK}/build.json" <<'PY'
-import json, sys
-r = json.load(open(sys.argv[1]))
-assert r["auto_check"] == "PASS", f"sample model should pass the automatic check: {r}"
-assert not r["critical_or_major"], r["critical_or_major"]
-PY
-"$PY" - "${M}/parts.json" <<'PY'
-import json, sys
-pj = json.load(open(sys.argv[1]))
-lay = pj["print_layout"]
-assert lay["plates"] == 1, lay
-assert all(g["plate"] == 1 and g["bed_fit"] == "fits" for g in pj["print_orientation"]["groups"].values()), pj
-PY
+# model <dir> <print file>...: a fresh model folder with those 3D Builds print files in out/builds/
+model() {
+  local d="$1"; shift
+  rm -rf "$d" && mkdir -p "${d}/out/builds"
+  if [ "$#" -eq 1 ]; then cp "$1" "${d}/out/builds/print.3mf"; return; fi
+  local n=1
+  for f in "$@"; do cp "$f" "${d}/out/builds/print-plate-${n}${f##*plate-[0-9]}"; n=$((n + 1)); done
+}
 
 cd "$RT"
 
-step "p3d.analyze"
-"$PY" -m p3d.analyze "$M"
-end
-
-step "p3d.measure"
-"$PY" -m p3d.measure "$M" > "${WORK}/measure.json"
-"$PY" -m p3d.measure "$M" --part backrest > /dev/null
-"$PY" -m p3d.measure "$M" --section z=30 > /dev/null
-"$PY" -m p3d.measure "$M" --distance base rib > /dev/null
-"$PY" -m p3d.measure "$M" --ray 0,-60,10 0,1,0 > /dev/null
-"$PY" - "${WORK}/measure.json" <<'PY'
-import json, sys
-r = json.load(open(sys.argv[1]))
-ids = sorted(p["id"] for p in r["parts"])
-assert ids == ["backrest", "base", "front_lip", "rib"], ids
-assert r["overall_min"][2] == 0.0, f"model should rest on the bed (Z=0): {r['overall_min']}"
+step "fixtures match their designs (rebuild them with 3D Builds when this fails; see .github/fixtures/print3d/README.md)"
+"$PY" -m p3d.calibration --partdown "${WORK}/fit-test-design" --lang en > /dev/null
+"$PY" - "$FX" "$EX" "${WORK}/fit-test-design" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+fx, ex, fit = (Path(a) for a in sys.argv[1:4])
+roots = {"examples": ex, "fixtures": fx, "fit-test": fit}
+want = json.loads((fx / "sources.json").read_text(encoding="utf-8"))
+bad = []
+for out, sources in want.items():
+    assert (fx / out).is_file(), f"missing fixture {out}"
+    for src, digest in sources.items():
+        root, _, rel = src.partition(":")
+        got = hashlib.sha256((roots[root] / rel).read_bytes()).hexdigest()
+        if got != digest:
+            bad.append(f"{out}: {src} changed since the fixture was made")
+assert not bad, "\n".join(bad)
+print("fixtures current:", len(want))
 PY
-echo "measure ok"
 end
 
-step "p3d.viewer (ja and en)"
-"$PY" -m p3d.viewer "$M" --lang ja
-cp "${M}/viewer.html" "${M}/viewer.ja.html"
-"$PY" -m p3d.viewer "$M" --lang en
+step "p3d.builds (phone stand example: one piece, walls and infill from 3D Builds)"
+M="${WORK}/phone-stand"
+model "$M" "${FX}/phone-stand.3mf"
+"$PY" -m p3d.builds "$M" --project "$EX" | tee "${WORK}/builds.json"
+end
+"$PY" - "$M" "${WORK}/builds.json" "${PLUGIN}/skills/modeling-conventions/references/parts-schema.json" <<'PY'
+import json, sys
+from pathlib import Path
+m = Path(sys.argv[1])
+r = json.load(open(sys.argv[2]))
+assert r["auto_check"] == "PASS" and not r["critical_or_major"], f"the example should pass the automatic check: {r}"
+assert r["pieces"] == {"phone_stand": "Phone stand"} and r["plates"] == 1, r
+pj = json.loads((m / "parts.json").read_text(encoding="utf-8"))
+schema = json.loads(Path(sys.argv[3]).read_text(encoding="utf-8"))
+assert set(pj) == set(schema) - {"$comment"}, (sorted(pj), sorted(schema))
+assert pj["source"] == {"kind": "3d-builds", "file": "out/builds/print.3mf", "files": ["out/builds/print.3mf"]}, pj
+g = pj["print_orientation"]["groups"]["phone_stand"]
+assert g["plate"] == 1 and g["bed_fit"] == "fits" and g["bed_face"] == "print_bed in 3D Builds", g
+assert pj["print_settings"]["from_3d_builds"] == {"phone_stand": {"walls": 3, "infill": 25}}, pj["print_settings"]
+assert pj["filaments"] == [] and pj["parts"][0]["filament"] is None and pj["parts"][0]["color"] == "#E9E4D8", pj["parts"]
+for f in ("analysis.json", "out/parts/phone_stand.stl", "out/print/phone_stand.stl"):
+    assert (m / f).stat().st_size > 0, f
+a = json.loads((m / "analysis.json").read_text(encoding="utf-8"))
+assert a["measured_in_3d_builds"]["wall_thickness"]["min_wall_mm"] == 0.8, a["measured_in_3d_builds"]
+assert all("direction" not in f for f in a["findings"]), "findings name places by part and point, not direction words"
+lo = a["groups"][0]
+assert lo["size_mm"][2] > 90 and lo["bed_contact_area_mm2"] > 1000, lo
+print("phone stand ok")
+PY
+
+step "no viewer, modeling library or direction vocabulary left in the runtime"
+if grep -rnwE --include="*.py" --include="*.txt" "build123d|viewer|DIRECTION_LABELS|LabeledModel" "${RT}/p3d" "${RT}/requirements.txt" "${RT}/check_env.py"; then
+  echo "::error::the runtime still refers to the removed viewer or modeling library"; exit 1
+fi
+end
+
+step "p3d.analyze"
+"$PY" -m p3d.analyze "$M" > /dev/null
+"$PY" -m p3d.analyze "$M" --stdout | "$PY" -c "import json, sys; assert json.load(sys.stdin)['groups']"
 end
 
 step "p3d.printer"
 "$PY" -m p3d.printer "$M" > /dev/null
 "$PY" -m p3d.printer --presets > /dev/null
-"$PY" -m p3d.printer --find "A1 mini" | grep -q '"bambu-a1-mini"'
+grep -q '"bambu-a1-mini"' <<< "$("$PY" -m p3d.printer --find "A1 mini")"
 "$PY" -m p3d.printer --save "${WORK}/printer-check" --preset bambu-h2d --nozzle-mode dual --folder-only > /dev/null
-"$PY" -m p3d.printer "${WORK}/printer-check/model" | grep -q '"nozzle_mode": "dual"'
+grep -q '"nozzle_mode": "dual"' <<< "$("$PY" -m p3d.printer "${WORK}/printer-check/model")"
 end
 
-step "p3d.export"
+step "p3d.export (generic printer: 3D Builds' own print file for one color on one plate)"
 "$PY" -m p3d.export "$M" | tee "${WORK}/export.json"
-end
-need out/final/phone-stand.3mf out/final/phone-stand_main.stl
-
-step "size-reference coin stays out of packing and export"
-# The coin exists only in the viewer's as-used view (viewer_template.html builds it in JS). The runtime that
-# packs plates and writes files has no notion of it, and packing and export see only the model's print groups.
-if grep -rniE "coin|1円玉|一円玉" "${RT}/p3d" > /dev/null; then
-  echo "::error::the packing/export runtime (p3d/) mentions the size-reference coin"; exit 1
-fi
-"$PY" - "$M" <<'PY'
-import json, re, sys, zipfile
+"$PY" - "$M" "${WORK}/export.json" "${FX}/phone-stand.3mf" <<'PY'
+import filecmp, json, sys
 from pathlib import Path
 m = Path(sys.argv[1])
-pj = json.load(open(m / "parts.json", encoding="utf-8"))
-# packing and export lay out exactly the model's parts: one piece made of the four parts, nothing else
-groups = pj["print_orientation"]["groups"]
-assert list(groups) == ["main"], f"unexpected pieces on the plates: {list(groups)}"
-assert sorted(groups["main"]["parts"]) == sorted(p["id"] for p in pj["parts"]) == ["backrest", "base", "front_lip", "rib"], groups
-for f in ("parts.json", "analysis.json"):
-    assert not re.search(r"coin|1円玉|一円玉", (m / f).read_text(encoding="utf-8"), re.I), f"{f} mentions the coin"
-names = sorted(p.name for p in (m / "out" / "final").iterdir())
-assert names == ["phone-stand.3mf", "phone-stand_main.stl"], names
-with zipfile.ZipFile(m / "out" / "final" / "phone-stand.3mf") as z:
-    text = "".join(z.read(n).decode("utf-8", "replace") for n in z.namelist() if n.endswith((".model", ".config", ".rels")))
-assert not re.search(r"coin|1円玉|一円玉", text, re.I), "the 3MF mentions the coin"
-print("coin stays out ok")
+r = json.load(open(sys.argv[2]))
+assert r["format_check"]["ok"] and r["layout"]["from_3d_builds"], r["layout"]
+assert r["files"]["3mf"] == ["out/final/phone-stand.3mf"] and r["files"]["stl"] == ["out/final/phone-stand_phone_stand.stl"], r
+assert filecmp.cmp(m / "out/final/phone-stand.3mf", sys.argv[3], shallow=False), "should be 3D Builds' file as is"
+assert r["print_settings"]["pieces"]["phone_stand"]["settings"] == {"walls": 3, "infill": 25}, r["print_settings"]
+print("generic export ok")
 PY
 end
 
@@ -229,24 +237,24 @@ end
 
 step "p3d.export (two objects with the same label on one plate)"
 D="${WORK}/same-label"
-rm -rf "$D" && mkdir -p "$D"
-cat > "${D}/model.py" <<'PY'
-from build123d import Align, Box, Pos
-from p3d import LabeledModel
-
-m = LabeledModel("same-label", title="Same label", lang="en")
-for g, x in (("a", 0), ("b", 60)):
-    m.add_part(g, g.upper(), Pos(x, 0, 0) * Box(30, 30, 10, align=(Align.CENTER, Align.CENTER, Align.MIN)), print_group=g)
-    m.set_object_label(g, "Block")
-m.set_print_orientation((0, 0, 0), bed_face="bottom")
-m.build(__file__)
+"$PY" - "${FX}/box-with-lid.3mf" "${WORK}/same-label.3mf" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as zi, zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as zo:
+    for f in zi.namelist():
+        zo.writestr(f, zi.read(f).decode().replace('"Box"', '"Block"').replace('"Lid"', '"Block"'))
 PY
-(cd "$D" && PYTHONPATH="$RT" "$PY" model.py) > /dev/null
+model "$D" "${WORK}/same-label.3mf"
+echo '{"preset": "bambu-a1"}' > "${D}/printer.json"
+"$PY" -m p3d.builds "$D" > /dev/null
 "$PY" -m p3d.export "$D" > /dev/null
-"$PY" - "${D}/out/final/same-label.3mf" <<'PY'
-import sys
+"$PY" - "$D" <<'PY'
+import json, sys
+from pathlib import Path
 import trimesh
-s = trimesh.load(sys.argv[1])
+d = Path(sys.argv[1])
+pj = json.loads((d / "parts.json").read_text(encoding="utf-8"))
+assert sorted(pj["objects"]) == ["block", "block_2"] and set(pj["objects"].values()) == {"Block"}, pj["objects"]
+s = trimesh.load(d / "out/final/same-label.3mf")
 assert len(s.graph.nodes_geometry) == 2, f"a piece went missing: {s.graph.nodes_geometry}"
 PY
 echo "same-label ok"
@@ -254,7 +262,7 @@ end
 
 step "p3d.export (Bambu Lab printer: Bambu Studio project with plates)"
 echo '{"preset": "bambu-a1"}' > "${M}/printer.json"
-(cd "$M" && PYTHONPATH="$RT" "$PY" model.py) > /dev/null
+"$PY" -m p3d.builds "$M" --project "$EX" > /dev/null
 "$PY" -m p3d.export "$M" > "${WORK}/export-bambu.json"
 "$PY" - "${M}/out/final/phone-stand.3mf" "${WORK}/export-bambu.json" <<'PY'
 import json, re, sys, zipfile
@@ -269,9 +277,12 @@ root = z.read("3D/3dmodel.model").decode()
 assert '<metadata name="Application">BambuStudio-' in root, "Bambu Studio reads plates only from its own projects"
 ps = json.loads(z.read("Metadata/project_settings.config"))
 assert ps["printer_settings_id"] == "Bambu Lab A1 0.4 nozzle" and ps["print_settings_id"] == "0.20mm Standard @BBL A1", ps
-assert z.read("Metadata/model_settings.config").decode().count("<plate>") == 1
+cfg = z.read("Metadata/model_settings.config").decode()
+assert cfg.count("<plate>") == 1
+# walls and infill set on the part in 3D Builds reach the piece's object in the project
+assert '<metadata key="wall_loops" value="3"/>' in cfg and '<metadata key="sparse_infill_density" value="25%"/>' in cfg, cfg
 r = json.load(open(sys.argv[2]))
-assert r["files"]["3mf"] == ["out/final/phone-stand.3mf"] and r["slicer_project"], r
+assert r["files"]["3mf"] == ["out/final/phone-stand.3mf"] and r["slicer_project"] and not r["layout"]["from_3d_builds"], r
 
 # two plates of an A1 (256 mm bed): Bambu Studio draws plate 2 at x = 256 * 1.2, plate 3 below plate 1 (2 columns)
 assert plate_origin(1, 2, (256, 256)) == (307.2, 0.0) and plate_origin(2, 4, (256, 256)) == (0.0, -307.2)
@@ -291,29 +302,33 @@ print("Bambu Studio project ok")
 PY
 end
 
-step "multi-color model (filaments by color and material, later parts win, Bambu Studio project and plain 3MF)"
-C="${WORK}/multicolor"
-rm -rf "$C" && mkdir -p "$C"
-cat > "${C}/model.py" <<'PY'
-from build123d import Align, Box, Pos
-from p3d import LabeledModel
-
-BOT = (Align.CENTER, Align.CENTER, Align.MIN)
-m = LabeledModel("multicolor", title="Tag", lang="en")
-m.add_filament("body", color="#F2F2F2", material="PLA", label="Body (white)")
-m.add_filament("stripe", color="#1A1A1A", label="Stripe (black)")          # material not decided
-m.add_filament("unused", color="#00FF00", material="PLA", label="Unused")   # used by no part: not in the 3MF
-m.add_filament("dot", color="#D62828", material="PLA Matte", label="Dot (red)")
-m.add_part("plate", "Plate", Box(60, 30, 4, align=BOT), filament="body")
-# sunk 1 mm into the plate and standing 1 mm proud: the later part wins the shared volume
-m.add_part("stripe", "Stripe", Pos(0, 0, 3) * Box(40, 6, 2, align=BOT), filament="stripe")
-m.add_part("dot", "Dot", Pos(0, 50, 0) * Box(12, 12, 3, align=BOT), filament="dot", print_group="dot")
-m.set_print_orientation((0, 0, 0), bed_face="bottom")
-m.build(__file__)
+step "box with lid example (two pieces, each on its own print_bed face)"
+B="${WORK}/box-with-lid"
+model "$B" "${FX}/box-with-lid.3mf"
+echo '{"preset": "bambu-a1-mini"}' > "${B}/printer.json"
+"$PY" -m p3d.builds "$B" --project "${EX}/box_with_lid" > "${WORK}/builds-box.json"
+"$PY" -m p3d.export "$B" > "${WORK}/export-box.json"
+"$PY" - "$B" "${WORK}/builds-box.json" "${WORK}/export-box.json" <<'PY'
+import json, sys
+from pathlib import Path
+b = Path(sys.argv[1])
+r, e = json.load(open(sys.argv[2])), json.load(open(sys.argv[3]))
+assert r["auto_check"] == "PASS" and r["pieces"] == {"box": "Box", "lid": "Lid"} and r["plates"] == 1, r
+pj = json.loads((b / "parts.json").read_text(encoding="utf-8"))
+sizes = {g: v["size_mm"] for g, v in pj["print_orientation"]["groups"].items()}
+assert sizes["box"][2] == 30 and sizes["lid"][2] == 6, sizes     # the lid lies on its top, lip up
+assert {p["id"]: p["color"] for p in pj["parts"]} == {"box": "#E9E4D8", "lid": "#D97757"}, pj["parts"]
+assert e["format_check"]["ok"] and e["slicer_project"]["printer_preset"] == "Bambu Lab A1 mini 0.4 nozzle", e
+print("box with lid ok")
 PY
+end
+
+step "multi-color (3D Builds' print files per plastic, filaments by color and material, later parts win)"
+C="${WORK}/multicolor"
+model "$C" "${FX}/multicolor-plate-1.3mf" "${FX}/multicolor-plate-2-pla.3mf"
 echo '{"preset": "bambu-a1"}' > "${C}/printer.json"
-(cd "$C" && PYTHONPATH="$RT" "$PY" model.py) > /dev/null
-"$PY" -m p3d.export "$C" --material dot=PETG > "${WORK}/export-multicolor.json"
+"$PY" -m p3d.builds "$C" --project "${FX}/multicolor" > /dev/null
+"$PY" -m p3d.export "$C" --material slot3=PETG > "${WORK}/export-multicolor.json"
 "$PY" - "$C" "${WORK}/export-multicolor.json" <<'PY'
 import json, re, sys, zipfile
 from pathlib import Path
@@ -321,16 +336,18 @@ import trimesh
 
 d = Path(sys.argv[1])
 pj = json.loads((d / "parts.json").read_text(encoding="utf-8"))
-assert [f["id"] for f in pj["filaments"]] == ["body", "stripe", "dot"], pj["filaments"]
-assert pj["filaments"][1]["material"] is None and pj["filaments"][2]["material"] == "PLA Matte"
+assert pj["source"]["files"] == ["out/builds/print-plate-1.3mf", "out/builds/print-plate-2-pla.3mf"], pj["source"]
+fl = pj["filaments"]
+assert [(f["id"], f["color"], f["material"]) for f in fl] == [
+    ("slot1", "#F2F2F2", "PLA"), ("slot2", "#1A1A1A", None), ("slot3", "#D62828", "PLA Matte")], fl
 groups = pj["print_orientation"]["groups"]
-assert groups["main"]["filaments"] == ["body", "stripe"] and groups["dot"]["filaments"] == ["dot"], groups
-assert groups["main"]["hidden_parts"] == [] and "hidden_parts" not in groups["dot"], groups
-whole = trimesh.load(d / "out/print/main.stl")
-body, stripe = (trimesh.load(d / f"out/print/main.{f}.stl") for f in ("body", "stripe"))
+assert groups["tag"]["filaments"] == ["slot1", "slot2"] and groups["dot"]["filaments"] == ["slot3"], groups
+assert groups["tag"]["hidden_parts"] == [] and "hidden_parts" not in groups["dot"], groups
+whole = trimesh.load(d / "out/print/tag.stl")
+body, stripe = (trimesh.load(d / f"out/print/tag.{f}.stl") for f in ("slot1", "slot2"))
 assert abs(stripe.volume - 40 * 6 * 2) < 1 and abs(body.volume + stripe.volume - whole.volume) < 1, \
     (body.volume, stripe.volume, whole.volume)
-assert not (d / "out/print/dot.dot.stl").exists()
+assert not (d / "out/print/dot.slot3.stl").exists()
 a = json.loads((d / "analysis.json").read_text(encoding="utf-8"))
 assert a["filaments"]["count"] == 3 and a["filaments"]["max_filaments"] == 4, a["filaments"]
 assert a["filaments"]["estimated_changes"] > 0, a["filaments"]
@@ -340,9 +357,9 @@ assert r["multicolor"] and [f["filament"] for f in r["filaments"]] == [1, 2, 3],
 st, dot = r["filaments"][1], r["filaments"][2]
 assert not st["material_decided"] and st["material"] == "PLA", st
 assert dot["material"] == "PETG" and dot["material_decided"] and dot["slicer_preset"] == "Bambu PETG HF @BBL A1", dot
-assert any("--material stripe=" in w for w in r["layout"]["warnings"]), r["layout"]["warnings"]
+assert any("--material slot2=" in w for w in r["layout"]["warnings"]), r["layout"]["warnings"]
 assert r["slicer_project"]["filament_presets"] == ["Bambu PLA Basic @BBL A1"] * 2 + ["Bambu PETG HF @BBL A1"]
-assert sorted(r["files"]["filament_stl"]) == ["out/final/multicolor_main_body.stl", "out/final/multicolor_main_stripe.stl"]
+assert sorted(r["files"]["filament_stl"]) == ["out/final/multicolor_tag_slot1.stl", "out/final/multicolor_tag_slot2.stl"]
 
 z = zipfile.ZipFile(d / "out/final/multicolor.3mf")
 ps = json.loads(z.read("Metadata/project_settings.config"))
@@ -360,19 +377,18 @@ print("multi-color Bambu project ok")
 PY
 # the same model for a printer without a Bambu Studio project: a plain 3MF with the colors as base materials
 echo '{"preset": "prusa-mk4"}' > "${C}/printer.json"
-(cd "$C" && PYTHONPATH="$RT" "$PY" model.py) > /dev/null
-"$PY" -m p3d.export "$C" > /dev/null
-"$PY" - "${C}/out/final/multicolor.3mf" <<'PY'
-import sys, zipfile
+"$PY" -m p3d.builds "$C" --project "${FX}/multicolor" > /dev/null
+"$PY" -m p3d.export "$C" > "${WORK}/export-multicolor-plain.json"
+"$PY" - "${C}/out/final/multicolor.3mf" "${WORK}/export-multicolor-plain.json" <<'PY'
+import json, sys, zipfile
 import trimesh
 m = zipfile.ZipFile(sys.argv[1]).read("3D/3dmodel.model").decode()
 assert m.count("<base ") == 3 and 'displaycolor="#1A1A1AFF"' in m and m.count('pid="1"') == 3, m[:800]
 s = trimesh.load(sys.argv[1])
 assert len(s.geometry) == 3, s.geometry
+assert not json.load(open(sys.argv[2]))["layout"]["from_3d_builds"], "multi-color is written by the plugin"
 print("multi-color plain 3MF ok")
 PY
-"$PY" -m p3d.viewer "$C" --lang en > /dev/null
-grep -q '"filaments": \[{"id": "body"' "${C}/viewer.html"
 "$PY" - <<'PY'
 import trimesh
 from p3d.filament import resolve_overlaps
@@ -390,70 +406,54 @@ assert hidden_parts([a, c, big], ["x", "x", "y"]) == [1]
 assert hidden_parts([a, b], ["x", "y"]) == [] and hidden_parts([c, big], ["x", "x"]) == []
 print("later parts win ok")
 PY
-# a covered part is reported even when another part of the same filament still prints
-H="${WORK}/hidden"
-rm -rf "$H" && mkdir -p "$H"
-cat > "${H}/model.py" <<'PY'
-from build123d import Align, Box, Pos
-from p3d import LabeledModel
-
-BOT = (Align.CENTER, Align.CENTER, Align.MIN)
-m = LabeledModel("hidden", title="Hidden", lang="en")
-m.add_filament("white", color="#F2F2F2", material="PLA")
-m.add_filament("black", color="#1A1A1A", material="PLA")
-m.add_part("plate", "Plate", Box(40, 20, 4, align=BOT), filament="white")
-m.add_part("mark", "Mark", Pos(10, 0, 1) * Box(4, 4, 2, align=BOT), filament="white")
-m.add_part("cover", "Cover", Pos(10, 0, 0) * Box(8, 8, 6, align=BOT), filament="black")
-m.set_print_orientation((0, 0, 0), bed_face="bottom")
-m.build(__file__)
-PY
+# an inlay: 3D Builds lists a piece's parts largest first, so the mark inside the black cover keeps its color
+H="${WORK}/inlay"
+model "$H" "${FX}/inlay.3mf"
 echo '{"preset": "bambu-a1"}' > "${H}/printer.json"
-(cd "$H" && PYTHONPATH="$RT" "$PY" model.py) > /dev/null
+"$PY" -m p3d.builds "$H" --project "${FX}/inlay" > /dev/null
 "$PY" - "$H" <<'PY'
 import json, sys
 from pathlib import Path
+import trimesh
 d = Path(sys.argv[1])
-g = json.loads((d / "parts.json").read_text(encoding="utf-8"))["print_orientation"]["groups"]["main"]
-assert g["filaments"] == ["white", "black"] and g["hidden_parts"] == ["mark"], g
+pj = json.loads((d / "parts.json").read_text(encoding="utf-8"))
+assert [p["label"] for p in pj["parts"]] == ["Plate", "Cover", "Mark"], pj["parts"]
+g = pj["print_orientation"]["groups"]["plate"]
+assert g["filaments"] == ["slot1", "slot2"] and g["hidden_parts"] == [], g
+black = trimesh.load(d / "out/print/plate.slot2.stl")
+assert abs(black.volume - (8 * 8 * 6 - 4 * 4 * 2)) < 1, black.volume     # the cover gives way to the mark
 a = json.loads((d / "analysis.json").read_text(encoding="utf-8"))
-hits = [x for x in a["findings"] if x["check"] == "filaments" and "completely covered" in x["issue"]]
-assert [x["part"] for x in hits] == ["mark"], hits
-print("hidden part ok")
+assert not [x for x in a["findings"] if "completely covered" in x["issue"]], a["findings"]
+print("inlay ok")
 PY
 end
 
-step "print settings (set_print_settings, bed type, Bambu Studio project, print-notes facts)"
+step "print settings (3D Builds' made by print, print-settings.json, bed type, Bambu Studio project)"
 S="${WORK}/settings"
-rm -rf "$S" && mkdir -p "$S"
-cat > "${S}/model.py" <<'PY'
-from build123d import Align, Box, Pos
-from p3d import LabeledModel
-
-BOT = (Align.CENTER, Align.CENTER, Align.MIN)
-m = LabeledModel("settings", title="Settings", lang="en")
-m.add_part("base", "Base", Box(40, 40, 10, align=BOT), print_group="base")
-m.add_part("post", "Post", Pos(70, 0, 0) * Box(10, 10, 40, align=BOT), print_group="hook")
-# a 30 x 30 mm arm sticking out from the top of the post with nothing under it: needs supports
-m.add_part("arm", "Arm", Pos(85, 0, 34) * Box(30, 30, 6, align=BOT), print_group="hook")
-m.set_print_orientation((0, 0, 0), bed_face="bottom")
-m.set_print_settings(walls=3, infill=20, layer_height=0.16, reason="sturdy enough to hang a bag")
-m.set_print_settings(group="hook", walls=5, infill=60, infill_pattern="gyroid", brim="ears", brim_width=4)
-m.build(__file__)
-PY
+model "$S" "${FX}/settings.3mf"
 echo '{"preset": "bambu-a1", "bed_type": "smooth_pei"}' > "${S}/printer.json"
-(cd "$S" && PYTHONPATH="$RT" "$PY" model.py) > /dev/null
+cat > "${S}/print-settings.json" <<'JSON'
+{"model": {"top_layers": 5},
+ "pieces": {"Hook": {"infill_pattern": "gyroid", "brim": "ears", "brim_width": 4}},
+ "reason": "sturdy enough to hang a bag"}
+JSON
+"$PY" -m p3d.builds "$S" --project "${FX}/settings" > /dev/null
 "$PY" -m p3d.print_settings "$S" > "${WORK}/print-settings.json"
-"$PY" - "${WORK}/print-settings.json" <<'PY'
+"$PY" - "${WORK}/print-settings.json" "$S" <<'PY'
 import json, sys
+from pathlib import Path
 r = json.load(open(sys.argv[1]))
-assert r["model"] == {"walls": 3, "infill": 20, "layer_height": 0.16} and r["reason"] == "sturdy enough to hang a bag", r
-assert r["pieces"]["hook"]["settings"] == {"walls": 5, "infill": 60, "layer_height": 0.16, "infill_pattern": "gyroid",
-                                            "brim": "ears", "brim_width": 4}, r["pieces"]["hook"]
-assert r["pieces"]["base"]["settings"] == r["model"] and r["pieces"]["base"]["support_findings"] == 0, r["pieces"]["base"]
-assert r["pieces"]["hook"]["support_findings"] > 0, r["pieces"]["hook"]
+assert r["model"] == {"layer_height": 0.16, "top_layers": 5} and r["reason"] == "sturdy enough to hang a bag", r
+assert r["pieces"]["hook"]["settings"] == {"walls": 5, "infill": 60, "layer_height": 0.16, "top_layers": 5,
+                                            "infill_pattern": "gyroid", "brim": "ears", "brim_width": 4}, r["pieces"]["hook"]
+assert r["pieces"]["base"]["settings"] == {"walls": 3, "infill": 20, "layer_height": 0.16, "top_layers": 5}, r["pieces"]
+assert r["pieces"]["base"]["support_findings"] == 0 and r["pieces"]["hook"]["support_findings"] > 0, r["pieces"]
 assert any("Piece hook" in w and "without supports" in w for w in r["warnings"]), r["warnings"]
 assert r["bed_type"] == "smooth_pei" and r["bed_type_name"] == "High Temp Plate" and r["in_3mf"], r
-assert r["bambu"]["model"] == {"wall_loops": "3", "sparse_infill_density": "20%", "layer_height": "0.16"}, r["bambu"]
+pj = json.loads((Path(sys.argv[2]) / "parts.json").read_text(encoding="utf-8"))
+ps = pj["print_settings"]
+assert ps["from_3d_builds"]["hook"] == {"walls": 5, "infill": 60, "layer_height": 0.16}, ps
+assert ps["from_file"]["groups"] == {"hook": {"infill_pattern": "gyroid", "brim": "ears", "brim_width": 4}}, ps
 PY
 "$PY" -m p3d.export "$S" > "${WORK}/export-settings.json"
 "$PY" - "${S}/out/final/settings.3mf" "${WORK}/export-settings.json" <<'PY'
@@ -465,19 +465,20 @@ assert any("without supports" in w for w in r["layout"]["warnings"]), r["layout"
 z = zipfile.ZipFile(sys.argv[1])
 ps = json.loads(z.read("Metadata/project_settings.config"))
 assert ps["curr_bed_type"] == "High Temp Plate", ps["curr_bed_type"]
-assert (ps["wall_loops"], ps["sparse_infill_density"], ps["layer_height"]) == ("3", "20%", "0.16"), ps
+assert (ps["layer_height"], ps["top_shell_layers"]) == ("0.16", "5"), ps
 # Bambu Studio keeps a project value only when its key is listed as changed from the system process preset
-assert sorted(ps["different_settings_to_system"][0].split(";")) == ["layer_height", "sparse_infill_density", "wall_loops"]
+assert sorted(ps["different_settings_to_system"][0].split(";")) == ["layer_height", "top_shell_layers"], ps
 assert ps["different_settings_to_system"][1:] == ["", ""], ps["different_settings_to_system"]
 cfg = z.read("Metadata/model_settings.config").decode()
 objs = dict(re.findall(r'<object id="\d+">\s*<metadata key="name" value="([^"]+)"/>(.*?)</object>', cfg, re.S))
-assert set(objs) == {"base", "hook"}, objs
-hook = objs["hook"]
+assert set(objs) == {"Base", "Hook"}, objs
+hook = objs["Hook"]
 for k, v in (("wall_loops", "5"), ("sparse_infill_density", "60%"), ("sparse_infill_pattern", "gyroid"),
              ("brim_type", "brim_ears"), ("brim_width", "4")):
     assert f'<metadata key="{k}" value="{v}"/>' in hook, (k, hook)
 assert 'key="layer_height"' not in cfg, "layer height stays model-wide"
-assert re.findall(r'key="(\w+)"', objs["base"].split("<part ")[0]) == ["extruder"], objs["base"]
+for k, v in (("wall_loops", "3"), ("sparse_infill_density", "20%")):
+    assert f'<metadata key="{k}" value="{v}"/>' in objs["Base"], (k, objs["Base"])
 print("print settings in the Bambu Studio project ok")
 PY
 "$PY" - "$S" <<'PY'
@@ -486,48 +487,73 @@ from pathlib import Path
 a = json.loads((Path(sys.argv[1]) / "analysis.json").read_text(encoding="utf-8"))
 assert a["printer"]["layer_height_mm"] == 0.16, "the analysis counts the model's own layer height"
 PY
-# a 0.5 mm color layer is 2 layers at the printer's 0.2 mm but not at the model's 0.3 mm: the analysis must say so
+# a 0.5 mm color layer is 2 layers at the printer's 0.2 mm but not at 0.3 mm (layer: 0.3 in 3D Builds)
 L="${WORK}/layers"
-rm -rf "$L" && mkdir -p "$L"
-cat > "${L}/model.py" <<'PY'
-import sys
-from build123d import Align, Box, Pos
-from p3d import LabeledModel
-
-BOT = (Align.CENTER, Align.CENTER, Align.MIN)
-m = LabeledModel("layers", title="Layers", lang="en")
-m.add_filament("white", color="#F2F2F2", material="PLA")
-m.add_filament("black", color="#1A1A1A", material="PLA")
-m.add_part("plate", "Plate", Box(40, 20, 4, align=BOT), filament="white")
-m.add_part("top", "Top", Pos(0, 0, 4) * Box(20, 10, 0.5, align=BOT), filament="black")
-m.set_print_orientation((0, 0, 0), bed_face="bottom")
-if len(sys.argv) > 1:
-    m.set_print_settings(layer_height=float(sys.argv[1]))
-m.build(__file__)
-PY
-echo '{"preset": "bambu-a1"}' > "${L}/printer.json"
-for lh in "" 0.3; do
-    # shellcheck disable=SC2086
-    (cd "$L" && PYTHONPATH="$RT" "$PY" model.py $lh) > /dev/null
-    "$PY" - "$L" "$lh" <<'PY'
+for f in layers layers-0.3; do
+    model "$L" "${FX}/${f}.3mf"
+    echo '{"preset": "bambu-a1"}' > "${L}/printer.json"
+    "$PY" -m p3d.builds "$L" --project "${FX}/layers" > /dev/null
+    "$PY" - "$L" "$f" <<'PY'
 import json, sys
 from pathlib import Path
 a = json.loads((Path(sys.argv[1]) / "analysis.json").read_text(encoding="utf-8"))
 thin = [x for x in a["findings"] if x["check"] == "filaments" and "under 2 layers" in x["issue"]]
-assert bool(thin) == bool(sys.argv[2]), (sys.argv[2], thin)
+assert bool(thin) == sys.argv[2].endswith("0.3"), (sys.argv[2], thin)
 PY
 done
-echo "model layer height in the analysis ok"
+echo "layer height from 3D Builds in the analysis ok"
 # the same settings for a printer without a Bambu Studio project: nothing in the 3MF, listed for the print notes
 echo '{"preset": "prusa-mk4"}' > "${S}/printer.json"
+"$PY" -m p3d.builds "$S" --project "${FX}/settings" > /dev/null
 "$PY" -m p3d.export "$S" > "${WORK}/export-settings-plain.json"
 "$PY" - "${WORK}/export-settings-plain.json" <<'PY'
 import json, sys
 r = json.load(open(sys.argv[1]))
 assert r["format_check"]["ok"] and not r["print_settings"]["in_3mf"] and r["print_settings"]["bed_type"] is None, r
-assert r["print_settings"]["model"]["walls"] == 3, r["print_settings"]
+assert r["print_settings"]["pieces"]["base"]["settings"]["walls"] == 3, r["print_settings"]
 PY
-# bad settings stop model.py with what is accepted
+# print-settings.json may not hold what 3D Builds sets, and names only pieces the print file has
+for bad in '{"model": {"walls": 3}}' '{"pieces": {"Hook": {"supports": "none"}}}' '{"pieces": {"Nope": {"brim": "outer"}}}' \
+           '{"model": {"layer_height": 0.2}}'; do
+    echo "$bad" > "${S}/print-settings.json"
+    if "$PY" -m p3d.builds "$S" > /dev/null 2>&1; then
+      echo "::error::p3d.builds accepted print-settings.json ${bad}"; exit 1
+    fi
+done
+rm "${S}/print-settings.json"
+# the kind of supports for the whole model reaches only the pieces 3D Builds prints with supports
+"$PY" - "${FX}/settings.3mf" "${S}/out/builds/print.3mf" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as zi, zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as zo:
+    for f in zi.namelist():
+        t = zi.read(f).decode()
+        if f == "Metadata/model_settings.config":     # as 3D Builds writes `supports: true` on the hook
+            t = t.replace('<metadata key="name" value="Hook"/>',
+                          '<metadata key="name" value="Hook"/><metadata key="enable_support" value="1"/>', 1)
+        zo.writestr(f, t)
+PY
+echo '{"model": {"supports": "tree"}}' > "${S}/print-settings.json"
+echo '{"preset": "bambu-a1"}' > "${S}/printer.json"
+"$PY" -m p3d.builds "$S" --project "${FX}/settings" > /dev/null
+"$PY" -m p3d.export "$S" > "${WORK}/export-supports.json"
+"$PY" - "${WORK}/export-supports.json" "${S}/out/final/settings.3mf" <<'PY'
+import json, re, sys, zipfile
+r = json.load(open(sys.argv[1]))
+pcs = r["print_settings"]["pieces"]
+assert pcs["hook"]["settings"]["supports"] == "tree" and "supports" not in pcs["base"]["settings"], pcs
+assert "supports" not in r["print_settings"]["model"], r["print_settings"]["model"]
+cfg = zipfile.ZipFile(sys.argv[2]).read("Metadata/model_settings.config").decode()
+objs = dict(re.findall(r'<object id="\d+">\s*<metadata key="name" value="([^"]+)"/>(.*?)</object>', cfg, re.S))
+assert '<metadata key="enable_support" value="1"/>' in objs["Hook"] and "enable_support" not in objs["Base"], objs
+ps = json.loads(zipfile.ZipFile(sys.argv[2]).read("Metadata/project_settings.config"))
+assert "enable_support" not in ps["different_settings_to_system"][0], ps["different_settings_to_system"]
+print("model-wide kind of supports ok")
+PY
+cp "${FX}/settings.3mf" "${S}/out/builds/print.3mf"
+if "$PY" -m p3d.builds "$S" > /dev/null 2>&1; then
+  echo "::error::p3d.builds gave tree supports to a model 3D Builds prints without supports"; exit 1
+fi
+rm "${S}/print-settings.json"
 "$PY" - <<'PY'
 from p3d.print_settings import bed_type, check_layer_height, normalize
 for bad, whole, words in (({"wals": 3}, True, "unknown print setting"), ({"layer_height": 0.2}, False, "whole model only"),
@@ -545,12 +571,14 @@ assert check_layer_height({"layer_height": 0.28}, 0.4) is None and "outside" in 
 print("print setting checks ok")
 PY
 "$PY" -m p3d.printer --save "${WORK}/printer-bed" --preset bambu-p1s --bed-type cool --folder-only > /dev/null
-"$PY" -m p3d.printer "${WORK}/printer-bed/model" | grep -q '"bed_type": "cool"'
+grep -q '"bed_type": "cool"' <<< "$("$PY" -m p3d.printer "${WORK}/printer-bed/model")"
 end
 
-step "p3d.check3mf (every 3MF written above passes; one broken file per rule family fails)"
+step "p3d.check3mf (3D Builds' files and every 3MF written above pass; one broken file per rule family fails)"
+"$PY" -m p3d.check3mf "${FX}"/*.3mf > /dev/null
 "$PY" -m p3d.check3mf "${M}/out/final/phone-stand.3mf" "${M}/out/final/phone-stand_two.3mf" \
-    "${C}/out/final/multicolor.3mf" "${D}/out/final/same-label.3mf" "${S}/out/final/settings.3mf" > /dev/null
+    "${C}/out/final/multicolor.3mf" "${D}/out/final/same-label.3mf" "${S}/out/final/settings.3mf" \
+    "${B}/out/final/box-with-lid.3mf" > /dev/null
 "$PY" - "${M}/out/final/phone-stand.3mf" "${C}/out/final/multicolor.3mf" "${WORK}/broken" <<'PY'
 import json, re, sys, zipfile
 from pathlib import Path
@@ -623,15 +651,14 @@ if "$PY" -m p3d.check3mf "${WORK}/broken/bad-value.3mf" > /dev/null; then
 fi
 end
 
-step "several printers and the fit test (p3d.printer profiles, p3d.calibration)"
+step "several printers and the fit test (p3d.printer profiles, p3d.calibration, the test piece from 3D Builds)"
 C="${WORK}/calib/print3d"
 rm -rf "${WORK}/calib"
 "$PY" -m p3d.printer --save "$C" --preset bambu-a1-mini --folder-only > /dev/null
 "$PY" -m p3d.printer --save "$C" --preset bambu-x1c --profile smoke-x1c --material PETG --folder-only > /dev/null
 "$PY" -m p3d.printer --save "$C" --profile bambu-a1-mini --folder-only > /dev/null    # switch back to a saved printer
 T="${C}/fit-test-bambu-a1-mini"
-mkdir -p "$T"
-cp "${PLUGIN}/skills/calibrate/templates/fit_test_model.py" "${T}/model.py"
+model "$T" "${FX}/fit-test.3mf"
 if "$PY" -m p3d.calibration --record "$T" --round none,tight,snug,snug,loose,loose,loose,loose \
     --flat none,none,tight,snug,snug,loose,loose,loose > /dev/null 2>&1; then
   echo "::error::p3d.calibration recorded results for a test folder whose printer was never pinned"; exit 1
@@ -639,7 +666,7 @@ fi
 "$PY" -m p3d.calibration --pin "$T" > /dev/null
 # switching the shared printer after the test was made must not change where its results go
 "$PY" -m p3d.printer --save "$C" --profile smoke-x1c --folder-only > /dev/null
-(cd "$T" && PYTHONPATH="$RT" "$PY" model.py) > "${WORK}/fit-build.json"
+"$PY" -m p3d.builds "$T" --project "${WORK}/fit-test-design" > "${WORK}/fit-build.json"
 "$PY" -m p3d.export "$T" > "${WORK}/fit-export.json"
 "$PY" -m p3d.calibration --series > /dev/null
 "$PY" -m p3d.calibration --record "$T" --round none,tight,snug,snug,loose,loose,loose,loose \
@@ -676,18 +703,21 @@ load = lambda n: json.load(open(w / n, encoding="utf-8"))
 b = load("fit-build.json")
 assert b["auto_check"] == "PASS" and not b["critical_or_major"] and not b["warnings"], b
 pj = json.load(open(t / "parts.json", encoding="utf-8"))
-assert sorted(pj["print_orientation"]["groups"]) == ["peg_flat", "peg_round", "plate"], pj["print_orientation"]
+assert len(pj["print_orientation"]["groups"]) == 3, pj["print_orientation"]
 assert pj["print_layout"]["plates"] == 1, pj["print_layout"]
+assert sorted(pj["print_orientation"]["groups"]) == ["hole_plate", "round_peg", "square_peg"], pj["print_orientation"]
 # the holes printed are the series p3d.calibration reads: at mid-height, peg + 2 × clearance, round and square
-plate = trimesh.load(t / "out" / "parts" / "plate.stl")
+plate_id = max(pj["parts"], key=lambda p: p["bbox_mm"]["size"][0])["id"]
+plate = trimesh.load(t / "out" / "parts" / f"{plate_id}.stl")
+assert abs(plate.bounds[1][2] - PLATE_MM[2]) < 1e-6, plate.bounds
 poly = max(plate.section(plane_origin=[0, 0, PLATE_MM[2] / 2], plane_normal=[0, 0, 1]).to_2D()[0].polygons_full,
            key=lambda q: q.area)
-widths = sorted(round(h.bounds[2] - h.bounds[0], 2) for h in poly.interiors)
-want = sorted([round(PEG_MM + 2 * c, 2) for c in SERIES_MM] * 2)
-assert widths == want, (widths, want)
-for ext in ("plate", "peg_round", "peg_flat"):
-    peg = trimesh.load(t / "out" / "parts" / f"{ext}.stl")
-    assert peg.is_watertight, ext
+widths = sorted(h.bounds[2] - h.bounds[0] for h in poly.interiors)
+want = sorted([PEG_MM + 2 * c for c in SERIES_MM] * 2)
+# round holes are faceted, so their width across is a little under the diameter
+assert len(widths) == len(want) and all(abs(w - x) < 0.02 for w, x in zip(widths, want)), (widths, want)
+for p in pj["parts"]:
+    assert p["watertight"], p["id"]
 e = load("fit-export.json")
 assert e["format_check"]["ok"], e["format_check"]
 a1 = load("printer-a1.json")
@@ -697,6 +727,7 @@ assert a1["fit_mm"] == {"round": {"press": 0.05, "slide": 0.1, "free": 0.2},
 assert a1["clearance_mm"] == [0.05, 0.25] and a1["clearance_source"] == "calibration", a1
 an = json.load(open(t / "analysis.json", encoding="utf-8"))
 assert an["thresholds"]["clearance_mm"] == [0.05, 0.25], an["thresholds"]
+assert an["measured_in_3d_builds"]["clearance"]["clearance_mm"] == [0.05, 0.25], an["measured_in_3d_builds"]
 x1 = load("printer-x1c.json")
 assert x1["profile"] == "smoke-x1c" and x1["material"] == "PETG" and x1["name"] == "Bambu Lab X1 Carbon", x1
 assert x1["fit_mm"]["round"] == {"press": 0.0, "slide": 0.05, "free": 0.15}, x1["fit_mm"]
@@ -713,7 +744,7 @@ assert (r["profile"], r["material"], r["nozzle_mm"]) == ("bambu-a1-mini", "PETG"
 r = load("repin-flags.json")
 assert (r["profile"], r["material"], r["nozzle_mm"]) == ("bambu-a1-mini", "PLA", 0.6), r
 from p3d.calibration import fit_from_classes
-# no snug hole: the sliding fit is estimated, flagged, and never below the press fit (the analyze lower bound)
+# no snug hole: the sliding fit is estimated, flagged, and never below the press fit (the clearance lower bound)
 fit, warn = fit_from_classes(["none", "none"] + ["loose"] * 6, "round")
 assert fit == {"press": 0.1, "slide": 0.1, "free": 0.1} and any("estimated" in x for x in warn), (fit, warn)
 fit, warn = fit_from_classes(["none", "tight"] + ["loose"] * 6, "round")

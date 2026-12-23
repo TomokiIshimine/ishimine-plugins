@@ -13,13 +13,13 @@ plugins/<plugin>/                 one directory per plugin
   .claude-plugin/plugin.json      plugin manifest (name, version, description, ...)
   skills/<skill>/SKILL.md         skills (YAML frontmatter + Markdown instructions for Claude)
   agents/<agent>.md               subagent definitions (YAML frontmatter + system prompt)
-  runtime/                        code the skills run (print3d-modeler: Python package + HTML viewer)
+  runtime/                        code the skills run (print3d-modeler: Python package)
 README.md / README.ja.md          English and Japanese READMEs (root and per plugin)
 ```
 
 Plugins today:
 
-- `print3d-modeler`: designs 3D models for **FDM printers** through conversation, writes them in Python (build123d), checks them with automatic measurements, two read-only reviewer subagents and an offline 3D viewer, and exports print-ready STL / 3MF.
+- `print3d-modeler`: designs 3D models for **FDM printers** through conversation in Claude 3D Builds, checks them with automatic measurements and three read-only reviewer subagents, takes the user's changes from comments on the 3D Builds page, and exports print-ready STL / 3MF (Bambu Studio projects with slicer settings).
 
 Users install with `/plugin marketplace add TomokiIshimine/ishimine-plugins` and `/plugin install <plugin>@ishimine-plugins`, so whatever is on `main` reaches users once they update.
 
@@ -39,7 +39,7 @@ A finding is P0/P1 in this repository when it would make a plugin fail to instal
 
 ### Marketplace and manifests
 
-- `plugin.json` and the matching `marketplace.json` entry must carry the same `version`, `name` and `source` path. Flag a PR that changes files under `plugins/<plugin>/` in a user-visible way (skills, agents, runtime behavior, viewer) without bumping the version in both places, or that bumps only one of them.
+- `plugin.json` and the matching `marketplace.json` entry must carry the same `version`, `name` and `source` path. Flag a PR that changes files under `plugins/<plugin>/` in a user-visible way (skills, agents, runtime behavior) without bumping the version in both places, or that bumps only one of them.
 - A plugin's `name` must match its directory name and the `source` path in `marketplace.json` must point to an existing directory. Flag renames that update only one side.
 
 ### Skills and agents
@@ -56,5 +56,5 @@ A finding is P0/P1 in this repository when it would make a plugin fail to instal
 ### Do not flag
 
 - Translation style, tone, or word choice in Markdown, as long as the meaning is correct.
-- Generated or vendored files (for example `plugins/print3d-modeler/runtime/viewer/vendor/three-bundle.partNN.js`); review the entry file and `.github/scripts/build_three_bundle.py` instead.
+- Generated or vendored files; review their source and the script that makes them instead.
 - Formatting, import order, line length and other lint-level issues.

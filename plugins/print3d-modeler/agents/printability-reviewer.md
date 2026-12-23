@@ -5,7 +5,7 @@ description: >
   The print3d-modeler main agent launches it in step 5 (review), in parallel with requirements-reviewer and print-settings-reviewer. It writes no files and returns its result as JSON.
 
   <example>
-  Context: model.py ran, viewer.html was generated, and the self-check passed
+  Context: the Claude 3D Builds design was written to its print file, p3d.builds ran and the self-check passed
   user: (main agent's internal decision) move on to the step 5 review
   assistant: "Launching printability-reviewer, requirements-reviewer and print-settings-reviewer in parallel."
   <commentary>
@@ -38,11 +38,12 @@ You are not told how the conversation went. Your only evidence is the files and 
 ## Steps
 
 1. Check the criteria and conventions: Read `<runtime>/../skills/printability-rules/SKILL.md` and `<runtime>/../skills/modeling-conventions/SKILL.md` first.
-2. Measure: `cd <runtime> && <python> -m p3d.analyze <model_dir> --stdout`
-3. Read: `<model_dir>/parts.json` (parts, print orientation), "Print environment" in `<model_dir>/spec.md`, and `<model_dir>/model.py` (the intent behind shapes the measurements cannot explain).
-4. Verify each finding from the measurements. For suspected false positives (such as wall thickness at sharp corners), check with `<python> -m p3d.measure <model_dir> --ray … / --section …` and drop them if they are false (keep the reason).
-5. Check the items the measurements cannot catch (horizontal holes, text size, layer direction and strength, rounded bottom edges, long thin shapes) from model.py and parts.json.
-6. Decide: FAIL if there is even one critical or major finding, otherwise PASS.
+2. Measure: `cd <runtime> && <python> -m p3d.analyze <model_dir> --stdout` (the pieces as they lie on the bed, from the 3D Builds print file).
+3. Read: `<model_dir>/parts.json` (parts, pieces, how each lies on the bed), "Print environment" in `<model_dir>/spec.md`, the design's files in `<model_dir>/design/` (Partdown: the shapes, `made by print(...)`, `print_bed`, and the `// why:` comments behind shapes the measurements cannot explain), and `<model_dir>/out/builds/checks.txt` (what 3D Builds measured on the exact shape).
+4. Wall thickness and gaps between fitting parts come from 3D Builds: check `checks.txt` against `measured_in_3d_builds` in the analysis (each printed part's `min_wall`, the gaps of parts that touch or fit against `clearance_mm` / `fit_mm`). A check that is missing, says UNKNOWN, or is older than the files in `design/` is a `major` finding ("not measured"), with the command to run in `suggestion`.
+5. Verify each finding from the measurements against the shape. Drop false positives only with a reason you can show from the design's files or the measurements (keep it in `excluded`).
+6. Check the items the measurements cannot catch (horizontal holes, text size, layer direction and strength, rounded bottom edges, long thin shapes) from the design's files and parts.json.
+7. Decide: FAIL if there is even one critical or major finding, otherwise PASS.
 
 ## Output
 
@@ -58,20 +59,19 @@ Write the free-text fields (`issue`, `suggestion`, `print_notes`, `excluded`) in
     {
       "id": "P-001",
       "severity": "major",
-      "part": "handle",
-      "direction": "up (+Z)",
+      "part": "mug_holder",
       "requirement": null,
       "issue": "The wall at the root of the handle is 0.6 mm thick and will break easily once printed",
-      "evidence": "analyze: wall_thickness min 0.61mm @ (12.0, 4.5, 30.2)",
-      "suggestion": "Make the root 1.6 mm or thicker, or add an R2 fillet",
+      "evidence": "3D Builds: min_wall 0.61 mm near [12.0, 4.5, 30.2] (checks.txt)",
+      "suggestion": "Make the root 1.6 mm or thicker (handle_t 0.6 → 1.6 in holder.part), or add an R2 fillet",
       "location": [12.0, 4.5, 30.2]
     }
   ],
   "print_notes": ["Print with the bottom of the base down, no supports needed", "0.2 mm layers and 3 walls recommended"],
-  "excluded": ["The 0.3 mm wall reading is a false positive at the top corner of the backrest (--ray confirmed 6.0 mm)"]
+  "excluded": ["The 14 mm flat underside over the cable slot is closed on both sides (slot_plan in main.part), so it prints as a bridge"]
 }
 ```
 
-- `severity` is `critical` / `major` / `warning` / `info`. `part` is the id in parts.json (null for the whole model). `location` is in design-pose coordinates (if known).
+- `severity` is `critical` / `major` / `warning` / `info`. `part` is the id in parts.json (null for the whole model). `location` is in piece coordinates (as the piece lies on the bed; if known). Describe places by part and spot, not with direction words.
 - `print_notes` holds short sentences that can go straight into the print notes: print orientation, whether supports are needed, brim, recommended settings, and so on.
 - Order findings from most to least serious. Merge findings with the same cause.

@@ -1,0 +1,10 @@
+partdown 2
+part "Top" {
+  material "PLA"
+  color "#1a1a1a"
+  made by print(multicolor: true)
+  // 0.5 mm: 2 layers at 0.2 mm, under 2 layers at 0.3 mm
+  sketch plan on xy { outline = rect(20, 10) }
+  body = extrude(plan, 0.5)
+  frame foot = place(body.start, at: [0, 0])
+}

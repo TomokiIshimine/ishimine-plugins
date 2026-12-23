@@ -1,0 +1,9 @@
+partdown 2
+part "Dot" {
+  material "PLA Matte"
+  color "#d62828"
+  made by print(multicolor: true, piece: "dot")
+  sketch plan on xy { outline = rect(12, 12) }
+  body = extrude(plan, 3)
+  frame foot = place(body.start, at: [0, 0])
+}

@@ -11,8 +11,8 @@
     {
       "name": "print3d-modeler",
       "source": "./plugins/print3d-modeler",
-      "description": "Design 3D-printable models just by talking with Claude, with no Blender or other modeling software needed. Claude builds them in Python (build123d), checks them with independent printability, requirements and print-settings reviews, shows them in a 3D viewer, and exports print-ready STL / 3MF (with slicer settings for Bambu Studio) for FDM printers such as the Bambu Lab A1 mini.",
-      "version": "0.13.0",
+      "description": "Design 3D-printable models just by talking with Claude, with no Blender or other modeling software needed. Claude builds them in Claude 3D Builds, where you see them, try sizes and comment on the spot to change, checks them with independent printability, requirements and print-settings reviews, and exports print-ready STL / 3MF (a Bambu Studio project with its slicer settings) for FDM printers such as the Bambu Lab A1 mini.",
+      "version": "1.0.0",
       "author": {
         "name": "Tomoki Ishimine"
       },
@@ -22,7 +22,7 @@
         "3d-printing",
         "fdm",
         "cad",
-        "build123d",
+        "claude-3d-builds",
         "stl",
         "3mf"
       ],

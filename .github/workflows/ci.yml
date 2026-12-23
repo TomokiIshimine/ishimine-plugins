@@ -2,7 +2,7 @@ name: CI
 
 # Each job runs only when the change touches what it checks (see .github/scripts/changed_areas.py).
 # Manual runs, the weekly schedule, and changes to the CI itself run everything. The schedule
-# catches breakage from new releases of the runtime's unpinned dependencies (build123d, trimesh, ...).
+# catches breakage from new releases of the runtime's unpinned dependencies (trimesh, manifold3d, ...).
 on:
   push:
     branches: [main]
@@ -27,7 +27,6 @@ jobs:
       manifests: ${{ steps.areas.outputs.manifests }}
       python_lint: ${{ steps.areas.outputs.python_lint }}
       shell_lint: ${{ steps.areas.outputs.shell_lint }}
-      print3d_viewer: ${{ steps.areas.outputs.print3d_viewer }}
       smoke_pythons: ${{ steps.areas.outputs.smoke_pythons }}
     steps:
       - uses: actions/checkout@v4
@@ -117,7 +116,6 @@ jobs:
     env:
       CLAUDE_PLUGIN_DATA: ${{ github.workspace }}/.p3d-data
       WORK: ${{ github.workspace }}/.p3d-work
-      CHECK_VIEWER: ${{ matrix.python == '3.13' && needs.changes.outputs.print3d_viewer == 'true' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -134,32 +132,18 @@ jobs:
           echo "python=$py" >> "$GITHUB_OUTPUT"
       - name: setup_env.sh is quick on a second run
         run: timeout 60 bash plugins/print3d-modeler/runtime/setup_env.sh > /dev/null
-      - name: Build the sample model and run every p3d CLI
+      - name: Read the 3D Builds print files and run every p3d CLI
         run: .github/scripts/smoke_print3d.sh "${{ steps.setup.outputs.python }}" "$WORK"
-      - name: Install headless Chromium
-        if: env.CHECK_VIEWER == 'true'
-        run: |
-          "${{ steps.setup.outputs.python }}" -m pip install -q playwright==1.63.0
-          "${{ steps.setup.outputs.python }}" -m playwright install --with-deps chromium
-      - name: Open the generated viewers in Chromium
-        if: env.CHECK_VIEWER == 'true'
-        run: >-
-          "${{ steps.setup.outputs.python }}" .github/scripts/check_viewer.py
-          "$WORK/phone-stand/viewer.ja.html" ja
-          "$WORK/phone-stand/viewer.html" en
-          "$WORK/multicolor/viewer.html" en
       - name: Upload the sample outputs
         if: always() && matrix.python == '3.13'
         uses: actions/upload-artifact@v4
         with:
-          name: print3d-sample-phone-stand
+          name: print3d-sample-outputs
           path: |
-            ${{ env.WORK }}/phone-stand/*.html
-            ${{ env.WORK }}/phone-stand/*.png
             ${{ env.WORK }}/phone-stand/*.json
             ${{ env.WORK }}/phone-stand/out/final/
-            ${{ env.WORK }}/multicolor/*.html
-            ${{ env.WORK }}/multicolor/*.png
+            ${{ env.WORK }}/multicolor/*.json
+            ${{ env.WORK }}/settings/out/final/
           if-no-files-found: ignore
           retention-days: 14
 

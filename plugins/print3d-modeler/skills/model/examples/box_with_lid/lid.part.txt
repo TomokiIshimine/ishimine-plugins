@@ -1,0 +1,29 @@
+partdown 2
+part "Lid" {
+  material "PLA"
+  color "#d97757"
+  // why: [rule] the preset is enough; print-settings.json adds top layers for a smooth top
+  made by print
+
+  param width: length = 60 in 40..120 "Outer width"
+  param depth: length = 40 in 30..100 "Outer depth"
+  param wall: length = 2 in 1.2..4 "Box wall thickness"
+  param top_t: length = 2 in 1.2..4 "Lid thickness"
+  param lip_h: length = 4 in 2..8 "Lip depth into the box"
+  // why: [calibrated] flat slide fit from the fit test of 2026-12-11 (A1 mini, PLA): 0.15 mm per side, so the lid
+  //      comes off by hand without rattling. Without a fit test use 0.2 mm [rule].
+  param fit: length = 0.15 in 0..0.5 "Clearance per side"
+
+  sketch plan on xy { outline = rect(width, depth, corner: 3) }
+  top = extrude(plan, top_t)
+  sketch lip_plan on top.start { outline = rect(width - 2 * wall - 2 * fit, depth - 2 * wall - 2 * fit, corner: 1.5) }
+  lip = extrude(lip_plan, lip_h)
+  sketch lip_hollow on lip.end { inner = rect(width - 4 * wall - 2 * fit, depth - 4 * wall - 2 * fit, corner: 1) }
+  lighten = cut(lip_hollow, depth: lip_h)
+  // why: [rule] eases the lid in; the lip's end is up on the bed side, so the chamfer prints without supports
+  lead_in = chamfer(edges(lip.end), 0.4)
+
+  frame seat = place(top.start, at: [0, 0])
+  // why: [rule] printed upside down: the smooth top on the bed, the lip standing up
+  frame print_bed = place(top.end, at: [0, 0])
+}

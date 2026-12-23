@@ -2,6 +2,9 @@
 
     python -m p3d.calibration --series
         the test piece's hole series and nominal sizes (JSON)
+    python -m p3d.calibration --partdown PROJECT_DIR [--lang en|ja]
+        write the test piece as a Claude 3D Builds design (plate.part.txt, peg_round.part.txt, peg_flat.part.txt,
+        main.asm.txt) into PROJECT_DIR, the project/ folder of a new 3D Builds design
     python -m p3d.calibration --pin TEST_DIR [--profile ID] [--material M] [--nozzle N]
         fix the printer, nozzle and material the test is printed with: writes TEST_DIR/printer.json with the
         printer's latest saved settings (printers.json) plus the given changes. The printer is --profile, else the
@@ -11,7 +14,8 @@
                               [--date YYYY-MM-DD]
         turn the user's report into fit clearances and save them with the printer (printers.json)
 
-The test piece (skills/calibrate/templates/fit_test_model.py, built from the constants below) is a plate with a row of
+The test piece (written by --partdown from the constants below, so the holes printed and the series --record reads
+cannot drift apart) is a plate with a row of
 round holes and a row of square holes, numbered 1-8, each wider than the pegs by SERIES_MM per side, plus one round
 and one square peg drawn exactly PEG_MM across. Holes and pegs print standing up, like most fits in real models, and
 their bed-side edges are chamfered so the first-layer squish does not decide the result.
@@ -25,7 +29,7 @@ CLASSES lists one word per hole, holes 1-8 in order, for pushing the peg in from
 The fit clearances per side (separately for round and flat fits) are the smallest hole clearance where the peg is at
 least tight (`press`), at least snug (`slide`) and loose (`free`); with no snug hole, `slide` is estimated between the
 last tight and the first loose hole (or the first loose one) and a warning says so, always keeping press <= slide <=
-free. `clearance_mm` [press, free] becomes the range that p3d.analyze checks gaps against.
+free. `clearance_mm` [press, free] becomes the range that gaps measured in 3D Builds are checked against.
 
 The printer is the one pinned in TEST_DIR/printer.json by `--pin` when the test was made, so switching printers or
 materials before the results come back cannot file them under the wrong setup. The result goes into printers.json in
@@ -37,6 +41,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -51,7 +56,8 @@ PITCH_MM = 14.0                                                # hole spacing al
 PLATE_MM = (len(SERIES_MM) * PITCH_MM + 6.0, 34.0, 6.0)        # plate X × Y × Z (118 × 34 × 6)
 ROW_Y_MM = {"round": 8.0, "flat": 26.0}                        # hole row centers from the plate's front edge
 DIGIT_Y_MM = 17.0                                              # hole numbers between the rows
-CHAMFER_MM = 0.4                                               # 45° chamfer on hole edges (both faces)
+CHAMFER_MM = 0.4                                               # chamfer on hole edges (both faces), out
+CHAMFER_H_MM = 0.5                                             # and up: 39° from upright
 PEG_LEN_MM = 10.0                                              # peg shaft length (above its flange)
 FLANGE_MM = (12.0, 2.0)                                        # peg flange width / height (stop and bed contact)
 
@@ -67,6 +73,119 @@ def series() -> dict:
             "holes": [{"number": i + 1, "clearance_mm": c, "round_hole_mm": round(PEG_MM + 2 * c, 2),
                        "flat_hole_mm": round(PEG_MM + 2 * c, 2)} for i, c in enumerate(SERIES_MM)],
             "classes": list(CLASSES)}
+
+
+# --------------------------------------------------------------------- the test piece as a 3D Builds design
+PARTDOWN_LABELS = {
+    "en": {"title": "Fit test", "plate": "Hole plate", "peg_round": "Round peg", "peg_flat": "Square peg",
+           "why_holes": "hole n is wider than the peg by the series value per side (p3d.calibration.SERIES_MM)",
+           "why_chamfer": "0.4 mm chamfers on both faces (39° from upright), so the first-layer squish does not decide the fit"},
+    "ja": {"title": "はめあいテスト", "plate": "穴プレート", "peg_round": "丸ピン", "peg_flat": "角ピン",
+           "why_holes": "穴 n はピンより片側 SERIES_MM の値だけ広い（p3d.calibration.SERIES_MM）",
+           "why_chamfer": "両面に 0.4 mm の面取り（垂直から 39°）。1 層目のつぶれではめあいが決まらないように"},
+}
+
+
+def _n(v: float) -> str:
+    return f"{round(v, 3):g}"
+
+
+def partdown_files(lang: str = "en") -> dict[str, str]:
+    """The fit test as Partdown files for a 3D Builds project: {file name: text}. Sizes come from the constants above.
+
+    The plate lies flat with the numbered face up; each peg stands on its flange. Holes and pegs are upright, like
+    most fits in real models, so the fit is judged across the layers, where printers are least accurate."""
+    L = PARTDOWN_LABELS.get(lang, PARTDOWN_LABELS["en"])
+    px, py, pt = PLATE_MM
+    front = -py / 2
+    xs = [(i - (len(SERIES_MM) - 1) / 2) * PITCH_MM for i in range(len(SERIES_MM))]
+    yr, yf, yd = front + ROW_Y_MM["round"], front + ROW_Y_MM["flat"], front + DIGIT_Y_MM
+    ch = CHAMFER_MM
+    # the chamfer's cone: CHAMFER_MM out over CHAMFER_H_MM up, 39° from upright, inside the 45° overhang limit on the bed
+    cs_angle = 2 * math.degrees(math.atan(ch / CHAMFER_H_MM))
+    lines = [
+        "partdown 2",
+        f'part "{L["plate"]}" {{',
+        '  material "PLA"',
+        '  color "#e9e4d8"',
+        "  made by print",
+        f"  // why: {L['why_holes']}",
+        f"  // why: {L['why_chamfer']}",
+        f"  sketch plan on xy {{ outline = rect({_n(px)}, {_n(py)}) }}",
+        f"  plate = extrude(plan, {_n(pt)})",
+    ]
+    for i, (x, c) in enumerate(zip(xs, SERIES_MM)):
+        d = PEG_MM + 2 * c
+        k = i + 1
+        lines += [
+            f"  // hole {k}: +{c:.2f} mm per side",
+            f"  round_{k} = hole(plate.end, at: [{_n(x)}, {_n(yr)}], d: {_n(d)}, countersink_d: {_n(d + 2 * ch)}, "
+            f"countersink_angle: {_n(cs_angle)} deg)",
+            f"  round_{k}_bed = hole(plate.start, at: [{_n(x)}, {_n(-yr)}], d: {_n(d)}, countersink_d: {_n(d + 2 * ch)}, "
+            f"countersink_angle: {_n(cs_angle)} deg)",
+            f"  sketch square_{k}_plan on plate.end {{ outline = rect({_n(d)}, {_n(d)}, center: [{_n(x)}, {_n(yf)}]) }}",
+            f"  square_{k} = cut(square_{k}_plan)",
+            f"  square_{k}_top = chamfer(edges(square_{k}.walls, plate.end), [{_n(ch)}, {_n(CHAMFER_H_MM)}], along: plate.end)",
+            f"  square_{k}_bed = chamfer(edges(square_{k}.walls, plate.start), [{_n(ch)}, {_n(CHAMFER_H_MM)}], "
+            "along: plate.start)",
+            f"  sketch digit_{k}_plan on plate.end {{ label = text(\"{k}\", height: 6, font: sans, at: [{_n(x)}, {_n(yd)}], "
+            "align: center) }",
+            f"  digit_{k} = cut(digit_{k}_plan, depth: 0.6)",
+        ]
+    lines += [
+        f"  frame peg_round_spot = place(origin: [-15, {_n(front - 20)}, 0], z: [0, 0, 1])",
+        f"  frame peg_flat_spot = place(origin: [15, {_n(front - 20)}, 0], z: [0, 0, 1])",
+        "  frame print_bed = place(plate.start, at: [0, 0])",
+        "}",
+    ]
+    fw, ft = FLANGE_MM
+    peg = {}
+    for key, outline_flange, outline_shaft in (
+            ("peg_round", f"circle(d: {_n(fw)})", f"circle(d: {_n(PEG_MM)})"),
+            ("peg_flat", f"rect({_n(fw)}, {_n(fw)})", f"rect({_n(PEG_MM)}, {_n(PEG_MM)})")):
+        body = [
+            "partdown 2",
+            f'part "{L[key]}" {{',
+            '  material "PLA"',
+            '  color "#d97757"',
+            "  made by print",
+            "  // why: drawn exactly the peg size; the holes carry all of the clearance",
+            f"  sketch flange_plan on xy {{ outline = {outline_flange} }}",
+            f"  flange = extrude(flange_plan, {_n(ft)})",
+            f"  sketch shaft_plan on flange.end {{ outline = {outline_shaft} }}",
+            f"  shaft = extrude(shaft_plan, {_n(PEG_LEN_MM)})",
+        ]
+        if key == "peg_flat":
+            body.append("  // why: printed inside corners come out round, so the flat faces decide the fit")
+            body.append("  corners = chamfer(edges(shaft, vertical), 0.5)")
+        body += [
+            "  lead_in = chamfer(edges(shaft.end), 0.5)",
+            "  frame foot = place(flange.start, at: [0, 0])",
+            "  frame print_bed = place(flange.start, at: [0, 0])",
+            "}",
+        ]
+        peg[key] = "\n".join(body) + "\n"
+    asm = "\n".join([
+        "partdown 2",
+        f'assembly "{L["title"]}" {{',
+        '  use plate = part("plate.part")',
+        '  use peg_round = part("peg_round.part")',
+        '  use peg_flat = part("peg_flat.part")',
+        "  joint round_spot = fixed(plate.peg_round_spot, peg_round.foot)",
+        "  joint flat_spot = fixed(plate.peg_flat_spot, peg_flat.foot)",
+        "}",
+    ]) + "\n"
+    return {"plate.part.txt": "\n".join(lines) + "\n", "peg_round.part.txt": peg["peg_round"],
+            "peg_flat.part.txt": peg["peg_flat"], "main.asm.txt": asm}
+
+
+def write_partdown(project: Path, lang: str = "en") -> dict:
+    project = Path(project)
+    project.mkdir(parents=True, exist_ok=True)
+    files = partdown_files(lang)
+    for name, text in files.items():
+        (project / name).write_text(text, encoding="utf-8")
+    return {"project": str(project), "files": sorted(files), **series()}
 
 
 def parse_classes(text: str) -> list[str]:
@@ -235,6 +354,8 @@ def record(test_dir: Path, results: dict, measured: dict, date: str | None = Non
 def main(argv) -> int:
     ap = argparse.ArgumentParser(prog="python -m p3d.calibration", description=__doc__.split("\n\n")[0])
     ap.add_argument("--series", action="store_true", help="print the test piece's holes and sizes")
+    ap.add_argument("--partdown", metavar="PROJECT_DIR", help="write the test piece as a 3D Builds design")
+    ap.add_argument("--lang", default="en", help="with --partdown: language of the part names (en or ja)")
     ap.add_argument("--pin", metavar="TEST_DIR", help="fix the printer, nozzle and material of the fit test in TEST_DIR")
     ap.add_argument("--record", metavar="TEST_DIR", help="record the user's results for the fit test in TEST_DIR")
     ap.add_argument("--round", help="results for the round holes 1-8 (none/tight/snug/loose, comma separated)")
@@ -248,6 +369,9 @@ def main(argv) -> int:
     try:
         if a.series:
             print(json.dumps(series(), ensure_ascii=False, indent=2))
+            return 0
+        if a.partdown:
+            print(json.dumps(write_partdown(Path(a.partdown), a.lang), ensure_ascii=False, indent=2))
             return 0
         if a.pin:
             out = pin(Path(a.pin), a.profile, a.material, a.nozzle)

@@ -1,0 +1,10 @@
+partdown 2
+part "Base" {
+  material "PLA"
+  color "#e9e4d8"
+  made by print(walls: 3, infill: 20, layer: 0.16)
+  sketch plan on xy { outline = rect(40, 40) }
+  body = extrude(plan, 10)
+  frame hook_spot = place(origin: [70, 0, 0], z: [0, 0, 1])
+  frame print_bed = place(body.start, at: [0, 0])
+}
