@@ -1,6 +1,6 @@
 """Lay out the printed pieces on the printer's bed.
 
-Each piece (print_group) keeps the print orientation set in model.py. The layout only turns a piece about Z,
+Each piece keeps the way up it has in 3D Builds (its print_bed face down). The layout only turns a piece about Z,
 which changes nothing about overhangs or bed contact, and moves it on the bed:
 
   1. each piece's real outline seen from above is taken: the whole solid projected onto the bed, so parts that

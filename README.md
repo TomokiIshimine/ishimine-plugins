@@ -8,11 +8,9 @@ A plugin marketplace for Claude Code and Cowork.
 
 ### [print3d-modeler](plugins/print3d-modeler/)
 
-Design 3D printable models through conversation, with no Blender or other modeling software needed. Tell Claude what you want to make; it asks about size and shape, builds the model in Python (build123d), has three independent reviewers check printability, your requirements and the slicer settings, and shows it to you in a 3D viewer with part names and directions. When you are happy with it, you get 3MF / STL files in print orientation, with the slicer settings it needs, ready to print on a printer such as the Bambu Lab A1 mini.
+Design 3D printable models through conversation, with no Blender or other modeling software needed. Tell Claude what you want to make; it asks about size and shape, builds the model in Claude 3D Builds, where you turn it, try sizes and comment on the spot you want changed, and has three independent reviewers check printability, your requirements and the slicer settings. When you are happy with it, you get 3MF / STL files laid out on your printer's bed, with the slicer settings it needs, ready to print on a printer such as the Bambu Lab A1 mini.
 
-![The print3d-modeler 3D viewer showing a small house with part labels and directions](plugins/print3d-modeler/docs/images/en/viewer-overview.png)
-
-See the [plugin README](plugins/print3d-modeler/) for the workflow, viewer features and settings.
+See the [plugin README](plugins/print3d-modeler/) for the workflow, checking and commenting in 3D Builds, and settings.
 
 ## Install
 
@@ -27,4 +25,4 @@ In Claude Code, add the marketplace, then install the plugin:
 
 ## License
 
-MIT ([LICENSE](LICENSE)). The bundled three.js is also MIT licensed (`plugins/print3d-modeler/runtime/viewer/vendor/THREE_LICENSE.txt`).
+MIT ([LICENSE](LICENSE)).

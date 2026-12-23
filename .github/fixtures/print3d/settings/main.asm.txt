@@ -1,0 +1,6 @@
+partdown 2
+assembly "Settings" {
+  use base = part("base.part")
+  use hook = part("hook.part")
+  joint stand = fixed(base.hook_spot, hook.foot)
+}

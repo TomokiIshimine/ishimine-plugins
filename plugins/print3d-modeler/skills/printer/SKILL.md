@@ -80,5 +80,6 @@ otherwise the preset key (`bambu-a1-mini`) or a slug of the name. The same file 
    approximate and to tell you if their printer differs. `calibration` shows whether this printer, nozzle and material
    have a fit test; if not, mention once that a short test print (`calibrate`) makes parts that fit together fit as
    tightly as this printer allows.
-7. If a model is in progress, update "Print environment" in its spec.md and rerun model.py: the build volume check
-   and the layout on the bed are redone for the new printer (analyze reports a `layout` finding until then).
+7. If a model is in progress, update "Print environment" in its spec.md and `project/printer.txt` in its 3D Builds
+   design (`{"name": …, "bed": […]}`), write the print file again and run `p3d.builds`: the build volume check and the
+   layout on the bed are redone for the new printer (analyze reports a `layout` finding until then).

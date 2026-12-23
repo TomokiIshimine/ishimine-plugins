@@ -1,11 +1,14 @@
 """Model folder layout and file helpers shared by every p3d module.
 
     <model folder>/
-      parts.json            part definitions (written by LabeledModel.build)
+      build.json            the 3D Builds design (artifact URL and slug, project folder); written by Claude
+      print-settings.json   slicer settings 3D Builds cannot hold (optional; see p3d.builds)
+      parts.json            the printed parts and pieces (written by p3d.builds from the 3D Builds print file)
       analysis.json         automatic printability measurements (written by p3d.analyze)
-      viewer.html           3D viewer (written by p3d.viewer)
-      out/parts/<id>.stl    mesh per part, design pose
-      out/print/<group>.stl one piece per print_group, print pose
+      out/builds/print.3mf  the print file written by the 3D Builds command (--3mf; print-plate-N*.3mf for several plastics)
+      out/builds/checks.txt what the 3D Builds checks said (min_wall, overhangs, gap, fit); written by Claude
+      out/parts/<id>.stl    mesh per part, piece coordinates
+      out/print/<group>.stl one piece as placed on its plate
       out/print/<group>.<filament>.stl  multi-color models: that piece's volume printed with one filament
       out/final/            print files (written by p3d.export)
 """
@@ -18,7 +21,6 @@ import trimesh
 
 PARTS_JSON = "parts.json"
 ANALYSIS_JSON = "analysis.json"
-VIEWER_HTML = "viewer.html"
 
 
 def read_json(path: Path) -> dict:
@@ -47,7 +49,7 @@ def load_mesh(path: Path) -> trimesh.Trimesh:
 
 
 def load_dir(d: str | Path) -> tuple[dict, dict[str, trimesh.Trimesh]]:
-    """parts.json and the design-pose mesh of every part, keyed by part id (in parts.json order)."""
+    """parts.json and the mesh of every part (piece coordinates), keyed by part id (in parts.json order)."""
     d = Path(d)
     pj = read_json(d / PARTS_JSON)
     return pj, {p["id"]: load_mesh(part_stl(d, p["id"])) for p in pj["parts"]}

@@ -7,7 +7,7 @@ description: >
   "I printed the fit test, here are the results", or "/print3d-modeler:calibrate".
 argument-hint: "[printer, or the fit test results]"
 metadata:
-  version: "0.1.0"
+  version: "1.0.0"
 ---
 
 # Fit test (printer calibration)
@@ -37,24 +37,31 @@ between the rows, plus one round and one square peg 8 mm across standing on a fl
    - The printer must be the one, with the nozzle and material, the user will print real models with. A test is kept
      per nozzle and base material (PLA, PETG…); if they plan another material, save it first (`p3d.printer --save print3d
      --profile <id> --material PETG`).
-3. Test folder: `print3d/fit-test-<profile>/` (profile id from step 2). Copy
-   `${CLAUDE_PLUGIN_ROOT}/skills/calibrate/templates/fit_test_model.py` there as `model.py` and set `LANG` to `"ja"`
-   for Japanese, `"en"` otherwise (for another language, also translate the `LABELS` entries). Change nothing else: the
-   sizes come from `p3d.calibration` so the recorded results match the piece.
-   If the printer to test is not the one `print3d/printer.json` uses, first write `print3d/fit-test-<profile>/printer.json`
-   with the Write tool: `{"profile": "<profile>"}`. Then pin the printer, nozzle and material the test is printed with,
-   so the results are filed under them even if the user switches printers or materials before reporting back:
+3. Test folder: `print3d/fit-test-<profile>/` (DIR; profile id from step 2). If the printer to test is not the one
+   `print3d/printer.json` uses, first write `DIR/printer.json` with the Write tool: `{"profile": "<profile>"}`. Then pin
+   the printer, nozzle and material the test is printed with, so the results are filed under them even if the user
+   switches printers or materials before reporting back:
    ```bash
    cd RT && PY -m p3d.calibration --pin DIR      # writes DIR/printer.json with the full settings; check name/material
    ```
-4. Build and export (no review round is needed: this piece is fixed and checked by the plugin's tests):
+4. Make it in Claude 3D Builds (the type's instructions say how to create a design and set up `$cad`). Write the test
+   piece into the new design's project folder, check it, save it, and write `DIR/build.json` as for a model:
    ```bash
-   cd DIR && PYTHONPATH=RT PY model.py           # auto_check must be PASS
-   cd RT && PY -m p3d.export DIR                 # out/final/fit-test.3mf (and STLs)
+   cd RT && PY -m p3d.calibration --partdown <root>/project --lang <en|ja>   # part names in the user's language
+   ```
+   If the new design came with a starter `main.part.txt`, delete it (the test's main file is `main.asm.txt`). Also
+   save the printer as `<root>/project/printer.txt` (`{"name": …, "bed": […]}` from step 2). Change nothing in
+   the parts: the sizes come from `p3d.calibration` so the recorded results match the piece.
+5. Write the print file and export (no review round is needed: this piece is fixed and checked by the plugin's tests):
+   ```bash
+   rm -f DIR/out/builds/print*.3mf
+   $cad <root>/project --3mf DIR/out/builds/print.3mf
+   cd RT && PY -m p3d.builds DIR --project <root>/project      # auto_check must be PASS
+   cd RT && PY -m p3d.export DIR                              # out/final/fit-test-….3mf (and STLs)
    ```
    If `auto_check` is not PASS or `format_check.ok` is false, report it as a plugin problem instead of changing the piece.
-5. Give the user the link to the 3MF (in Cowork `computer://<absolute path>`; the viewer is optional) and these
-   instructions, in their words:
+6. Give the user the link to the 3D Builds design and to the 3MF (in Cowork `computer://<absolute path>`; the page's
+   Build it gives 3D Builds' own file too), and these instructions, in their words:
    - Print it with their usual material and slicer preset. No scaling, and do not change flow or XY compensation
      settings now (the test measures the printer as it normally prints). Do not sand or file anything.
    - Let it cool, remove any brim, and clean the hole edges only of loose strings.
@@ -66,13 +73,13 @@ between the rows, plus one round and one square peg 8 mm across standing on a fl
      ("round: 1 does not go in, 2 needs force, 3–4 snug, 5 on wobbles").
    - Optional, with calipers: plate length (X, about 118), depth (Y, about 34), thickness (about 6), and each peg across
      (about 8) at mid-height. They show the printer's size accuracy.
-6. Record "fit test made for <printer>" in your memory or the knowledge file (see the `knowledge` skill) so that a
+7. Record "fit test made for <printer>" in your memory or the knowledge file (see the `knowledge` skill) so that a
    later conversation recognizes the results when the user comes back with them.
 
 ## B. Record the results
 
 The user may come back days later ("the fit test came out like this"). Find the test folder (`print3d/fit-test-*/`
-whose `model.py` exists; if there are several, ask which printer it was printed on). Its `printer.json` holds the
+with a `printer.json`; if there are several, ask which printer it was printed on). Its `printer.json` holds the
 printer, nozzle and material pinned when it was made; if the user says they printed it with another material or
 nozzle, pin again with it before recording: `cd RT && PY -m p3d.calibration --pin DIR --material PETG` (or
 `--nozzle 0.6`; `--profile <id>` if it was another saved printer). Pinning again takes the printer's latest saved
@@ -101,8 +108,9 @@ your memory), create it, set the printer as it was, and run `--pin` before step 
    `--date`), for example: "3D printer bambu-a1-mini fit test 2026-12-11, PLA 0.4 mm: round
    none,tight,snug,snug,loose,loose,loose,loose / flat none,none,tight,snug,snug,loose,loose,loose → round slide 0.10,
    flat slide 0.15 mm per side". Also save the outcome as print knowledge (see the `knowledge` skill).
-5. If a model with fitting parts is in progress, offer to update its clearances: change the constants in its model.py
-   with the `[calibrated]` tag, rerun it and go through the review again (the `model` workflow from step 3).
+5. If a model with fitting parts is in progress, offer to update its clearances: change those params in its 3D Builds
+   design with the `[calibrated]` tag, and go through the print file, self-check and review again (the `model` workflow
+   from step 3).
 
 ## Notes
 

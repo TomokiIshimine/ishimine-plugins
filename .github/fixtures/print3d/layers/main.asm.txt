@@ -1,0 +1,6 @@
+partdown 2
+assembly "Layers" {
+  use plate = part("plate.part")
+  use top = part("top.part")
+  joint t = fixed(plate.top, top.foot)
+}

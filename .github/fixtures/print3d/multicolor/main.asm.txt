@@ -1,0 +1,8 @@
+partdown 2
+assembly "Tag" {
+  use tag = part("tag.part")
+  use stripe = part("stripe.part")
+  use dot = part("dot.part")
+  joint mark = fixed(tag.mark_spot, stripe.foot)
+  joint beside = fixed(tag.dot_spot, dot.foot)
+}

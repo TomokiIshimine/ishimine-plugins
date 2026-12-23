@@ -7,7 +7,7 @@ description: >
   about printing on my A1?", or "/print3d-modeler:knowledge".
 argument-hint: "[what to remember, or a question]"
 metadata:
-  version: "0.1.0"
+  version: "1.0.0"
 ---
 
 # Print knowledge
@@ -29,7 +29,7 @@ Save a fact that will change a later design or print, with the printer and mater
   strength", "prints in matte black most of the time").
 - Fit test results (the `calibrate` skill saves them).
 
-Do not save what belongs to one model only (its dimensions, its requirements: they live in its spec.md and model.py),
+Do not save what belongs to one model only (its dimensions, its requirements: they live in its spec.md and its 3D Builds design),
 what the plugin already enforces (the printability rules), or personal details unrelated to printing.
 
 ## Where it goes

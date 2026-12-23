@@ -5,9 +5,13 @@
 
 The print-settings reviewer reads that JSON; p3d.export puts the same object in its output as `print_settings`.
 
-model.py names them in plain words with LabeledModel.set_print_settings, for the whole model or for one piece
-(print_group). parts.json keeps those words under "print_settings"; p3d.export turns them into Bambu Studio settings
-(p3d.bambu) and lists them for the print notes. Anything not named stays as the slicer's own preset has it.
+They come from two places, both read by p3d.builds and kept in plain words under parts.json "print_settings":
+  - the design in Claude 3D Builds: each part's `made by print(walls:, infill:, layer:, supports:)` (walls, infill,
+    layer height, supports on or off), as 3D Builds writes them into its print file
+  - print-settings.json in the model folder, for what 3D Builds cannot say: top_layers, bottom_layers,
+    infill_pattern, the kind of supports ("normal" or "tree"), supports_from_bed_only, brim, brim_width
+p3d.export turns them into Bambu Studio settings (p3d.bambu) and lists them for the print notes. Anything not named
+stays as the slicer's own preset has it.
 
 How Bambu Studio takes them from a project 3MF (BambuStudio src/libslic3r PresetBundle::load_config_file_config,
 PresetCollection::load_external_preset, November 2026):
@@ -77,7 +81,7 @@ def normalize(settings: dict, whole_model: bool = True) -> dict:
         if name not in SETTINGS:
             raise ValueError(f"unknown print setting {name!r} (choices: {', '.join(SETTINGS)})")
         if not whole_model and not SETTINGS[name][1]:
-            raise ValueError(f"print setting {name} applies to the whole model only (call without group)")
+            raise ValueError(f"print setting {name} applies to the whole model only")
         if name == "layer_height":
             out[name] = _num(name, v, 0.04, 1.0)
         elif name == "walls":
@@ -138,7 +142,7 @@ def bed_type(printer: dict) -> str | None:
 
 
 def with_layer_height(printer: dict, pj: dict) -> dict:
-    """The printer settings with layer_height_mm taken from the model's own layer_height when model.py sets one, so
+    """The printer settings with layer_height_mm taken from the model's own layer_height when the design sets one, so
     the analysis (color regions at least two layers thick, filament changes) counts the layers that will print."""
     lh = ((pj.get("print_settings") or {}).get("model") or {}).get("layer_height")
     return {**printer, "layer_height_mm": float(lh)} if lh is not None else printer
@@ -185,10 +189,11 @@ def summarize(pj: dict, printer: dict, process_preset: str | None, analysis: dic
                      "bed_contact_area_mm2": fa.get("bed_contact_area_mm2"), "size_mm": fa.get("size_mm")}
         if needs and eff.get("supports", "none") == "none":
             warnings.append(f"Piece {g} has faces that need support (analysis: {len(needs)} finding(s)) but prints "
-                            "without supports: set supports with set_print_settings, or say in the print notes why "
-                            "none are needed")
+                            "without supports: add `supports: true` to its `made by print(...)` in 3D Builds, or say "
+                            "in the print notes why none are needed")
     return {
         "model": model, "groups": groups, "pieces": pieces, "reason": src.get("reason", ""),
+        "from_3d_builds": src.get("from_3d_builds", {}), "from_print_settings_json": src.get("from_file", {}),
         "nozzle_mm": float(printer["nozzle_mm"]), "material": printer.get("material"),
         "bed_type": bed, "bed_type_name": BED_TYPES.get(bed) if bed else None,
         "in_3mf": process_preset is not None, "process_preset": process_preset,

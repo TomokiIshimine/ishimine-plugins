@@ -8,11 +8,9 @@ Claude Code / Cowork 用のプラグインマーケットプレイスです。
 
 ### [print3d-modeler](plugins/print3d-modeler/README.ja.md)
 
-対話しながら、3D プリンタで印刷できるモデルを設計します。Blender などのモデリングソフトは不要です。作りたいものを伝えると、Claude が大きさや形を質問しながら Python（build123d）でモデルを作り、独立した 3 体のレビュアーが印刷できるか・要望を満たしているか・スライサーの印刷設定が合っているかをチェックしたうえで、部位名と方向つきの 3D ビューアで見せます。納得できたら、印刷の向きに置いた 3MF / STL を、必要な印刷設定と一緒に出力します。Bambu Lab A1 mini などのプリンタでそのまま印刷できます。
+対話しながら、3D プリンタで印刷できるモデルを設計します。Blender などのモデリングソフトは不要です。作りたいものを伝えると、Claude が大きさや形を質問しながら Claude 3D Builds でモデルを作り（画面で回したり寸法を動かしたり、直したい場所にコメントしたりできます）、独立した 3 体のレビュアーが印刷できるか・要望を満たしているか・スライサーの印刷設定が合っているかをチェックします。納得できたら、プリンタのベッドに並べた 3MF / STL を、必要な印刷設定と一緒に出力します。Bambu Lab A1 mini などのプリンタでそのまま印刷できます。
 
-![print3d-modeler の 3D ビューア：部位ラベルと方向を表示した小さな家](plugins/print3d-modeler/docs/images/ja/viewer-overview.png)
-
-進み方・ビューアの機能・設定は [プラグインの README](plugins/print3d-modeler/README.ja.md) をご覧ください。
+進み方・3D Builds での確認とコメント・設定は [プラグインの README](plugins/print3d-modeler/README.ja.md) をご覧ください。
 
 ## インストール
 
@@ -27,4 +25,4 @@ Claude Code では、マーケットプレイスを追加してから、プラ�
 
 ## ライセンス
 
-MIT（[LICENSE](LICENSE)）。同梱の three.js も MIT License です（`plugins/print3d-modeler/runtime/viewer/vendor/THREE_LICENSE.txt`）。
+MIT（[LICENSE](LICENSE)）。

@@ -1,7 +1,8 @@
 # Detailed steps
 
 PY = `python` printed by setup_env.sh, RT = `runtime`, DIR = the model's working folder (absolute path).
-Write everything the user reads in the user's language (see "Language" in SKILL.md).
+`$cad` = the 3D Builds command and `<root>` = the design's work folder, both as the 3D Builds type's instructions set
+them up. Write everything the user reads in the user's language (see "Language" in SKILL.md).
 
 ---
 
@@ -17,76 +18,90 @@ Write everything the user reads in the user's language (see "Language" in SKILL.
 2. Printer: before asking, run `cd RT && PY -m p3d.printer print3d` (the `print3d/` folder) and look at `source`.
    - A `printer.json` file (in `print3d/` or the remembered printer): use it and just mention it ("Printing on your Bambu Lab A1 mini (180×180×180 mm)"). Ask only if the user hints at another printer. If they have several saved printers (`p3d.printer --printers print3d`) and name another one, switch to it as the `printer` skill describes (for this model only: `{"profile": "<id>"}` in `DIR/printer.json`).
    - `"default"`: if your own memory has the user's printer, save it as the `printer` skill describes without asking. Otherwise ask for the printer model (offer the common Bambu Lab models: A1 mini / A1 / P1S·P2S / X1C, plus free text), then save it with `p3d.printer --save` (it is remembered for the next models). If the user does not know, go ahead with the defaults (220×220×250 mm, 0.4 mm nozzle, PLA) and mark them as provisional in spec.md.
-   - Fit test: if the model has pieces that fit together (lids, pins, snap fits, sliding parts) and `calibration` is null, tell the user once that a 30-minute test print (`calibrate` skill) measures the clearances their printer really needs, and ask with AskUserQuestion whether to print it first or go on with the generic range for now. Do not ask again in the same model.
+   - Fit test: if the model has pieces that fit together (lids, pins, snap fits, sliding parts) and `calibration` is null, tell the user once that a 30-minute test print (`calibrate` skill) measures the clearances their printer really needs, and ask whether to print it first or go on with the generic range for now. Do not ask again in the same model.
 3. Print knowledge: read what you know about printing for this user (your persistent memory, and `print3d/print-knowledge.md` if it exists; see the `knowledge` skill). Apply the lines for this printer and material, write the ones that shape this design into spec.md's print environment (so the reviewers see them), and mention them in one line.
 4. Create `DIR/spec.md` from `templates/spec.md`. One requirement per line with IDs R1, R2… (**never renumber**; strike cancelled requirements through with ~~strikethrough~~ and keep them). Give dimensional requirements a number and a tolerance.
 
 ## Step 2. Design → design.md
 
-0. Look for earlier models with a similar purpose (`print3d/*/model.py` next to this one, except the `fit-test-*` test pieces; read their docstrings and parameter comments). Reuse the know-how and the values tagged `[rule]` or `[derived]` that carry over, take `[calibrated]` values from the current printer's `fit_mm` (they belong to the printer the earlier model was made for), and re-ask anything tagged `[measured]` or `[user]`, since those belonged to that object and that user's choice. Tell the user in one line which model you drew on.
-1. Split the model into parts the user can easily point at ("base", "backrest", "handle"); one part = one solid. Small holes and grooves are not parts; label them as locations with `add_feature`.
-2. For each part decide the id (lowercase slug), label (in the user's language), key dimensions and related requirement IDs.
-3. Think of 1–2 candidate print orientations (a large flat face on the bed / little support / layers not split by the load direction).
-4. Write the part table, dimensions, and print orientation with reasons in `DIR/design.md` (`templates/design.md`). For a multi-color model also fill in the filament table and make colored details separate parts (letters, stripes, inlays), added after the part they sit in.
-5. Confirm the key points (how the parts are split, main dimensions, print orientation) with AskUserQuestion. If nothing is uncertain, one combined question is fine.
+0. Look for earlier models with a similar purpose (`print3d/*/design/` next to this one, except the `fit-test-*` test pieces; read their design notes and `// why:` lines). Reuse the know-how and the values tagged `[rule]` or `[derived]` that carry over, take `[calibrated]` values from the current printer's `fit_mm` (they belong to the printer the earlier model was made for), and re-ask anything tagged `[measured]` or `[user]`, since those belonged to that object and that user's choice. Tell the user in one line which model you drew on.
+1. Split the model into parts the user will want to point at and change separately ("Base", "Backrest", "Lid"). Small holes and grooves are features of a part, not parts.
+2. For each part decide its title (in the user's language), key dimensions (the `param`s the user may want to drag) and related requirement IDs.
+3. Decide which face of each printed part goes on the bed (a large flat face / little support / layers not split by the load direction), with 1–2 candidates when it is not obvious. 3D Builds' `--overhangs all --body <part>` compares the six sides once the shape exists.
+4. Write the part table, dimensions, and bed faces with reasons in `DIR/design.md` (`templates/design.md`). For a multi-color model also fill in the filament table: each color is its own part (letters, stripes, inlays) with `multicolor: true`.
+5. Confirm the key points (how the parts are split, main dimensions, which way up it prints). If nothing is uncertain, one combined question is fine.
 
-## Step 3. Implement → model.py
+## Step 3. Build in 3D Builds
 
-- Copy `templates/model_template.py` and fill it in. See `examples/phone_stand_model.py` for a simple sample and `examples/small_house_model.py` for a detailed one (printable details without supports).
-- Put parameters (dimensions) as constants at the top of the file. Comment each with the reason for its value, its requirement ID and a basis tag (`[measured]` `[user]` `[rule]` `[calibrated]` `[derived]` `[assumed]`).
-- Write the design notes in the docstring (purpose, key decisions, reusable know-how) and a short why-comment before each part, each non-obvious operation, the print orientation and the print settings. Follow "Design-intent comments in model.py" in `modeling-conventions`; comments are in the user's language.
-- Set `lang` in `LabeledModel(...)` to the conversation language (`"ja"` or `"en"`).
-- Overlap parts by 0.5–1 mm so they fuse reliably (the `EMBED` constant).
-- Multi-color: `add_filament` for each color (color and material; material may be None), then `filament=` on each part. Add colored details after the part they sit in: where parts of different filaments overlap, the later part's filament prints (see "Filaments" in `modeling-conventions`). An inlay sunk into the surface keeps the surface flat; letters standing 0.6–1 mm proud are easy to see.
-- Use separate `print_group`s for pieces printed separately. `build()` lays them out on the printer's bed (turning them about Z at any angle and packing their real outlines, i.e. the whole piece seen from above including overhangs, so concave pieces nest) and puts what does not fit onto further plates; keep each piece within the build volume, and if the user wants everything in one print run, size the pieces so they fit one plate together. Fit clearance: see the next item.
-- Fit clearance between pieces that fit together (per side, so a hole is the pin plus twice the value): take it from `fit_mm` in `p3d.printer DIR` output when the printer has a fit test, `round` for pins, holes and shafts and `flat` for tabs, slots, lids and rails, and pick the kind of fit from what the joint must do: `press` stays put once pushed in (needs force; for parts not meant to come apart), `slide` comes apart by hand without play (lids, pegs, inserts), `free` moves or turns freely (hinges, axles, sliding parts). Tag these constants `[calibrated]`. Without a fit test (`fit_mm` missing) use the generic range `clearance_mm` (0.2–0.4 mm): its lower end for joints that should not wobble, the upper end for free movement, tagged `[rule]`. Chamfer the bed-side edges of fitting holes and pins about 0.4 mm so the first layer's squish does not close them.
-- Horizontal holes (holes running sideways) need no support if the top is pointed at 45° (teardrop).
-- A large flat bottom makes printing stable. Do not fillet the edges of the bottom face (causes warping and detaching).
-- Slicer settings: after `set_print_orientation`, add `m.set_print_settings(...)` for what the model needs, following "Print settings" in `printability-rules`: walls and infill from the strength requirements, supports for the pieces with overhangs the shape cannot avoid, a brim for small or tall bases, a finer `layer_height` for small details. Use `group="<print_group>"` for one piece's own settings, and `reason=` (in the user's language, naming requirement IDs) for the print notes. Leave out what the slicer preset already does well. A Bambu Lab printer gets them in the 3MF project; other printers in the print notes.
-- How to write build123d: `modeling-conventions/references/build123d-cheatsheet.md`.
+- Follow the 3D Builds type's instructions to create the design (a new artifact from the type), set up `$cad`, write the Partdown files under `<root>/project/`, check them with `$cad`, and save. Write `DIR/build.json`: `{"url": "<the design's link>", "slug": "<its slug>", "project": "<root>/project"}`.
+- Start from `examples/phone_stand.part.txt` (one printed part) or `examples/box_with_lid/` (two printed parts that fit together, with a calibrated clearance) for the style of comments and print lines.
+- One Partdown part per part from step 2, titled in the user's language, with `material` (the printer's material unless the user chose another) and `color`.
+- Each printed part: `made by print(walls: …, infill: …)` chosen for its job, `layer:` only when it needs another layer height (the same for every printed part), and `frame print_bed = place(<the bed face>, at: [0, 0])`. Add `supports: true` where p3d.analyze will flag overhangs that the shape cannot avoid (3D Builds turns supports on only where its own, more lenient check needs them); `supports: false` only for vase mode.
+- Save the user's printer as `project/printer.txt` (`{"name": "<printer>", "bed": [X, Y, Z]}`, from `p3d.printer DIR`), so the page's Build it shows the same bed.
+- Fit clearance between parts that fit together (per side, so a hole is the pin plus twice the value): take it from `fit_mm` in `p3d.printer DIR` output when the printer has a fit test, `round` for pins, holes and shafts and `flat` for tabs, slots, lids and rails, and pick the kind of fit from what the joint must do: `press` stays put once pushed in, `slide` comes apart by hand without play (lids, pegs, inserts), `free` moves or turns freely (hinges, axles). Tag these `[calibrated]`. Without a fit test use the generic range `clearance_mm` (0.2–0.4 mm): its lower end for joints that should not wobble, the upper end for free movement, tagged `[rule]`. 3D Builds' fits guide (`--help fits`) adds 0.4 mm between parts printed in one go. Chamfer the bed-side edges of fitting holes and pins about 0.4 mm so the first layer's squish does not close them.
+- Horizontal holes need no support if their top is pointed (teardrop). A large flat bottom makes printing stable; do not fillet the edges of the bottom face (warping, detaching).
+- Multi-color: each color is a part with `multicolor: true`, its own `color` and `material`; colored details overlap or sink into the body. An inlay sunk into the surface keeps it flat; letters standing 0.6–1 mm proud are easy to see.
+- Slicer settings 3D Builds cannot hold go into `DIR/print-settings.json` (see `modeling-conventions`): a brim for small or tall bases, `tree` supports where they are easier to remove, more top layers for a smooth lid. Leave out what the slicer preset already does well, and give `reason` (user's language, with requirement IDs).
+- Write the design-intent comments ("Design-intent comments in the design" in `modeling-conventions`).
+- Keep the build fast enough to edit (3D Builds says how); revisit fillets, text and fine repeated shapes when it is slow.
 
-## Step 4. Run and self-check
+## Step 4. Print file and self-check
 
 ```bash
-cd DIR && PYTHONPATH=RT PY model.py
+rm -f DIR/out/builds/print*.3mf
+$cad <root>/project --3mf DIR/out/builds/print.3mf     # different plastics: print-plate-1.3mf, print-plate-2-….3mf
+cd RT && PY -m p3d.builds DIR --project <root>/project
+mkdir -p DIR/design && cp <root>/project/*.txt DIR/design/
 ```
 
-- Look at `auto_check` and `critical_or_major` in the output JSON. **Fix obvious failures yourself and run again** (exceptions, not watertight, split bodies, exceeding the build volume) before going to step 5.
-- A piece too big for the printer (`build_volume`, critical) needs a decision: another print orientation, splitting it into pieces that are assembled, or scaling it down. Tell the user plainly that it does not fit their printer, with the size and the build volume, and ask with AskUserQuestion which way to go unless one is obviously right.
+- Run 3D Builds' checks and save what they say to `DIR/out/builds/checks.txt` (the command, then its output, for each):
+  - Each printed part: `$cad <root>/project --only <part>.part.txt --check 'min_wall >= <min_wall_mm> mm'`, with
+    `min_wall_mm` from analysis.json `thresholds` (2 × nozzle). In an assembly the check needs `--only`, or it says UNKNOWN.
+  - Parts that touch or fit: `$cad <root>/project --gap <part>:<other>` (the least gap, then the range for each face).
+  - Each dimensional requirement that is not simply a param or a piece's overall size (an inner width, a gap the
+    phone sits in, a hole's spacing): measure it, for example `--check 'distance(back.start, lip.sides) >= 14 mm'`, and
+    put its R number on that entry, so the requirements reviewer has a measurement to check.
+  - The bed face, when you chose it or changed it: `$cad <root>/project --overhangs <side> --body <part>` (`all`
+    compares the six sides). Its limits (60°, bridges 50 mm) are more lenient than the plugin's, so p3d.builds' overhang
+    warnings still count.
+  - `--fit <part>,<other> --way=…` (with `--grow` from the fit test when there is one) only when the user asks for a
+    simulated fit or a print did not fit (it roughly doubles the wait, see `--help fits`).
+- Look at `auto_check`, `critical_or_major`, `warnings` and `notes` in the p3d.builds output. **Fix obvious failures yourself** (not watertight, split bodies, too big for the printer, a wall below min_wall) and go round again before step 5.
+- A piece too big for the printer (`build_volume`, critical) needs a decision: another face on the bed, splitting it into parts, or scaling it down. Tell the user plainly that it does not fit their printer, with the size and the build volume, and ask which way to go unless one is obviously right.
 - A `layout` warning means the pieces need more than one plate (print run). Tell the user how many and which pieces go together; it is fine if they accept it.
 - `filaments` findings (multi-color): more filaments than the AMS feeds is major; a hidden part, a color thinner than 2 layers or the nozzle, or mixed base materials are warnings to fix or tell the user about.
-- Check the settings with `cd RT && PY -m p3d.print_settings DIR`: fix its `warnings` (supports missing on a piece with overhang findings, a layer height out of range) or have a reason for them. After a run, set supports for pieces whose overhangs you keep.
-- Check dimensions with `cd RT && PY -m p3d.measure DIR` (`--part id` `--section z=30` `--distance a b` `--ray x,y,z dx,dy,dz`).
-- Aim for one run to take under 30 seconds. If it is slow, revisit fillets, text and fine repeated shapes.
+- Check the settings with `cd RT && PY -m p3d.print_settings DIR`: fix its `warnings` (a piece the plugin flags for supports that prints without them, a layer height out of range) or have a reason for them.
+- `notes` saying 3D Builds lays the parts out for another printer: fix `project/printer.txt`.
 
 ## Step 5. Review
 
 - Launch the three reviewers in parallel as described in "Launching the reviews" in SKILL.md.
 - Save to `DIR/reviews/iter-N-printability.json`, `DIR/reviews/iter-N-requirements.json` and `DIR/reviews/iter-N-print-settings.json` (the returned JSON as is; if there is text around it, only the JSON part).
 - Verdict: passes when `verdict` is PASS for all three. Put warnings and `print_notes` in `print-notes.md`.
-- Print-settings findings are usually fixed with the `set_print_settings` call in their `suggestion` (or `bed_type` in printer.json); a shape change can also remove the need (a chamfer instead of supports, a wider base instead of a brim).
-- Fixing FAILs: use `part`, `direction` and `suggestion` in each finding to fix model.py → step 4 → review again (N+1). Record what you changed in `history.md`, and rewrite the comments of what you changed with the new reason (old value in brackets). When the fix teaches something a similar design would need (for example "a 2 mm wall flexed, 3 mm did not"), add it to "Reusable know-how" in the docstring.
-- For findings still open after 3 rounds, let the user choose with AskUserQuestion, for example "A: fix it like this (impact …) / B: print as is (risk …) / C: change the requirement".
+- Print-settings findings are fixed in the part's `made by print(...)` or print-settings.json, as their `suggestion` says (or `bed_type` in printer.json); a shape change can also remove the need (a chamfer instead of supports, a wider base instead of a brim).
+- Fixing FAILs: use each finding's `part`, `location` and `suggestion` to change the design in 3D Builds → step 4 → review again (N+1). Record what you changed in `history.md`, and rewrite the comments of what you changed with the new reason (old value in brackets). When the fix teaches something a similar design would need, add it to "Reusable know-how" in the design notes.
+- For findings still open after 3 rounds, let the user choose, for example "A: fix it like this (impact …) / B: print as is (risk …) / C: change the requirement".
 
 ## Step 6. User check
 
-### Checking in the viewer
+### On the 3D Builds page
 
-- The viewer is kept to a viewing tool (rotate, zoom, pan, part names on hover, click a part to copy its name, show/hide per part or object, as used / print orientation, and toggles for directions, part labels, faces needing support, bed contact faces and a size-reference coin shown in the as-used view only). It has no question cards, review findings or measurement lists.
-- Multi-color models add a "part colors / filament colors" switch to the toolbar. It opens in part colors; filament colors paint each part in its filament's color, as it will print, with a legend of filament numbers, colors and materials. Mention it when you share the viewer.
-- Its UI language follows `lang` (English or Japanese). Make sure it matches the conversation; if not, fix `lang` in model.py, or run `cd RT && PY -m p3d.viewer DIR --lang <en|ja>`.
-- Ask the points you want to confirm (`questions_for_user` from the review, design choices you were unsure about, the choice of print orientation, and so on) with AskUserQuestion in the same message as the viewer. 1–3 at a time, with part labels (`P2 Backrest`) and directions.
-- When making several objects (pieces printed separately), use separate `print_group`s and name them with `m.set_object_label("lid", "Lid")`. The viewer's part list then nests checkboxes per object.
+- Give the design's link. The user can turn and zoom it, select parts, drag sizes, compare versions, open Try it and Build it, and comment on any spot. Show what you want them to look at with the 3D Builds cursor (a part, a spot, a side; for print checks the part with its `bed`), as its instructions describe.
+- Ask the points you want to confirm (`questions_for_user` from the review, design choices you were unsure about, which way up it prints) in the same message, 1–3 at a time.
 
 ### Taking instructions
 
-- Treat instructions in chat (for example "make the handle 5 mm longer upward") the same way. Map the part label and direction to parts.json and the direction convention, add the instruction to "User feedback history" in `spec.md`, and add or update a requirement (R number).
-- If the feedback needs the design rethought, go back to step 2; if it only changes dimensions, go back to step 3. Either way, pass the step 5 review before showing it again.
-- Update the model.py comments with the change and its reason (`[user]`, with the old value). Options the user turned down and why go into "Reusable know-how" too: they save the next design from asking again.
+- **Comments.** When the user sends a comment to you, read the thread. It gives the part, the point in that part's axes, and the user's view (their right-hand direction and the direction pointing at them). Write it into "User feedback history" in `spec.md` as F1, F2… with the part, the point (mm) and the user's words, and add or update a requirement (R number). Read words like "here", "right" or "higher" in the user's view.
+- If the point or the intent can be read two ways, ask back in the same thread (and wait); otherwise go ahead.
+- If the feedback needs the design rethought, go back to step 2; if it only changes dimensions, go back to step 3. Either way, pass step 4 and the step 5 review before showing it again.
+- Then reply in the thread with what you changed, and point at it with the cursor. The user resolves the thread. Comments not sent to Claude: tell the user about them, do not act on them.
+- Hand edits: the user may drag sizes or edit by hand on the page. Before the next change, read the design's files again (3D Builds' instructions say how), write the print file again and run step 4, and record the change in spec.md as feedback.
+- Update the comments in the design with the change and its reason (`[user]`, with the old value). Options the user turned down and why go into "Reusable know-how": they save the next design from asking again.
+- If comments do not reach you (no notification in this app), the user can say "look at my comments": read the design's open threads and handle each as above.
 
 ## Step 7. Export
 
-Follow the `export` skill. It starts by bringing the model.py design notes up to date with the final design.
+Follow the `export` skill. It starts by bringing the design notes up to date with the final design.
 
 ---
 
@@ -94,8 +109,8 @@ Follow the `export` skill. It starts by bringing the model.py design notes up to
 
 ```markdown
 ## v3 (2026-11-04 15:20) step 6 → step 3
-- User feedback: make the backrest 20 mm taller (R2 changed from 100 to 120 mm)
-- model.py: BACK_H 100→120
+- User feedback F2 (comment on Backrest at (31, 15, 76)): make the backrest 20 mm taller (R2 changed from 100 to 120 mm)
+- Design: back_len 100→120
 - Review iter-4: printability PASS / requirements PASS / print settings PASS
 ```
 

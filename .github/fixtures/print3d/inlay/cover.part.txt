@@ -1,0 +1,10 @@
+partdown 2
+part "Cover" {
+  material "PLA"
+  color "#1a1a1a"
+  made by print(multicolor: true)
+  // a bigger part around the mark: 3D Builds lists it first, so the mark set inside it keeps its color
+  sketch plan on xy { outline = rect(8, 8) }
+  body = extrude(plan, 6)
+  frame foot = place(body.start, at: [0, 0])
+}

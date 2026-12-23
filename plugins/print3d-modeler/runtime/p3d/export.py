@@ -8,31 +8,36 @@
 Outputs:
   out/final/<model>.3mf           Bambu Lab printers (p3d.bambu): one Bambu Studio / OrcaSlicer project with every plate,
                                   each piece on its plate, and the printer, process and filament presets selected
-                                  other printers: plain 3MF with every piece laid out on the bed (one object per piece)
+                                  other printers, one-color model on one plate: the 3D Builds print file
+                                  (out/builds/print.3mf) as it is, which carries each piece's walls, infill and layer
+                                  height for PrusaSlicer, OrcaSlicer and Cura
+                                  other printers otherwise: plain 3MF with every piece laid out on the bed
   out/final/<model>_plate<N>.3mf  other printers only, instead of <model>.3mf when the pieces need more than one plate
                                   (plain 3MF has no plates, so one file per plate)
   out/final/<model>_<group>.stl   one STL per piece, placed where it sits on its plate
   out/final/<model>_<group>_<filament>.stl  multi-color pieces only: the part of the piece printed with that filament
 Stdout: JSON with the facts needed to write the print notes (print-notes.md), including `layout`, `print_settings`
-(the settings from set_print_settings, the bed type and what went into the 3MF), `format_check` (p3d.check3mf on every
+(the settings from 3D Builds and print-settings.json, the bed type and what went into the 3MF), `format_check` (p3d.check3mf on every
 3MF written; do not hand over files whose check failed) and, for models with filaments, `filaments` (number in the
 slicer, color, material, preset, weight)
 
-Print settings (LabeledModel.set_print_settings, p3d.print_settings): Bambu Lab printers get them in the project
-(model-wide ones as changes to the process preset, a piece's own ones on that object) together with the bed type;
-other printers' 3MF files carry no slicer settings, so they go into the print notes only.
+Print settings (parts.json print_settings, written by p3d.builds; see p3d.print_settings): Bambu Lab printers get them
+in the project (model-wide ones as changes to the process preset, a piece's own ones on that object) together with the
+bed type. For other printers the settings that the file does not carry (all of them in a plain 3MF; those from
+print-settings.json in the 3D Builds file) go into the print notes only.
 
 Multi-color models (parts on two or more filaments, see p3d.filament): each piece is one object made of one part per
 filament. Bambu Lab printers get the filaments' colors and presets in the project (Bambu Studio maps them to the AMS
 when the job is sent); other printers get a 3MF whose parts carry the filament colors as 3MF base materials.
 
 Positions in the files are bed coordinates as slicers use them: the bed's front-left corner is (0, 0),
-X runs to the right and Y to the back, so the layout made by LabeledModel.build is kept. In a Bambu Studio project
+X runs to the right and Y to the back, so the layout made by p3d.builds (p3d.layout) is kept. In a Bambu Studio project
 each plate is shifted to where Bambu Studio draws that plate (see p3d.bambu).
 """
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import zipfile
 from pathlib import Path
@@ -144,7 +149,7 @@ def write_plain_3mf(path: Path, pieces: list[tuple], filaments: list[dict], titl
 
 
 def export_dir(d: str | Path, materials: dict | None = None) -> dict:
-    """Write out/final/. materials: {filament id: material} decided at export time (overrides model.py)."""
+    """Write out/final/. materials: {filament id: material} decided at export time (overrides the design's own)."""
     d = Path(d)
     pj = read_json(d / PARTS_JSON)
     printer = ps.with_layer_height(load_printer(d), pj)
@@ -162,6 +167,8 @@ def export_dir(d: str | Path, materials: dict | None = None) -> dict:
     X, Y, Z = (float(v) for v in printer["build_volume_mm"])
     lay = _layout_status(pj, printer)
     project = project_for(printer)
+    src = pj.get("source") or {}
+    builds_file = d / src["file"] if src.get("kind") == "3d-builds" and (d / src.get("file", "")).is_file() else None
     pset = ps.summarize(pj, printer, project["print_preset"] if project else None,
                         read_json(d / ANALYSIS_JSON) if (d / ANALYSIS_JSON).is_file() else {})
     # where the printer's build volume starts on the bed (not at x = 0 for the two-nozzle area of some printers)
@@ -247,6 +254,10 @@ def export_dir(d: str | Path, materials: dict | None = None) -> dict:
             write_plain_3mf(tmf, [(name, [(fv - 1, vm) for _, fv, vm in vols]) for name, _, vols, _ in plates[plate]],
                             fls, title=pj["title"])
             tmfs.append(str(tmf.relative_to(d)))
+    elif builds_file is not None and n_plates == 1:
+        tmf = fin / f"{pj['model']}.3mf"
+        shutil.copy2(builds_file, tmf)
+        tmfs.append(str(tmf.relative_to(d)))
     else:
         for plate in sorted(plates):
             scene = trimesh.Scene()
@@ -264,7 +275,7 @@ def export_dir(d: str | Path, materials: dict | None = None) -> dict:
             tmfs.append(str(tmf.relative_to(d)))
     if not lay["current"]:
         warnings.append(f"The layout was made for {lay['made_for'] or 'an older version'}, not for {printer['name']}: "
-                        "run model.py again before printing")
+                        "run p3d.builds again before printing")
     if n_plates > 1:
         where = ("plates 1-%d in one 3MF (Bambu Studio project)" % n_plates if project else "one 3MF per plate")
         warnings.append(f"The pieces do not fit on one plate of {printer['name']} ({X:g}×{Y:g} mm): "
@@ -282,6 +293,7 @@ def export_dir(d: str | Path, materials: dict | None = None) -> dict:
                   **({"filament_stl": [s for i in info for s in i["filament_stl"]]} if multicolor else {})},
         "printer": {k: printer[k] for k in ("name", "build_volume_mm", "nozzle_mm", "layer_height_mm", "material")},
         "layout": {"plates": n_plates, "one_file": bool(project) or n_plates == 1,
+                   "from_3d_builds": bool(not project and not multicolor and builds_file is not None and n_plates == 1),
                    "made_for_current_printer": lay["current"], "warnings": warnings},
         "slicer_project": ({**{k: project[k] for k in ("printer_preset", "print_preset", "filament_preset")},
                             **({"filament_presets": [f["preset"] for f in project["filaments"]]} if fls else {})}

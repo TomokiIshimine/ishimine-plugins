@@ -1,0 +1,11 @@
+partdown 2
+// Design notes: Box with lid
+// - Purpose: keeps SD cards in a drawer (R1); the lid lifts off by hand (R2)
+// - Key decisions: lid with a lip that slides inside the box, sized from the printer's fit test
+// - Reusable know-how:
+//   - The clearance sits on the lid's lip only, so the box can be reprinted without the lid
+assembly "Box with lid" {
+  use box = part("box.part")
+  use lid = part("lid.part")
+  joint closed = fixed(box.rim, lid.seat)
+}
